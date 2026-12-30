@@ -46,9 +46,11 @@ on:
 permissions:
   contents: read
 
-# A new run for the same source cancels an older one that is still going.
+# A new run for the same source and the same systems cancels an older one that is still going.
+# Runs for different systems go side by side (for example the Apple-processor build on its own,
+# when GitHub has no free machine for it).
 concurrency:
-  group: juicer-builds-${{ inputs.source_ref }}
+  group: juicer-builds-${{ inputs.source_ref }}-${{ inputs.builds }}
   cancel-in-progress: true
 
 defaults:
@@ -635,7 +637,7 @@ jobs:
             echo "expected one package in out/, found ${#files[@]}"
             exit 1
           fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --timeout 480
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
@@ -832,7 +834,7 @@ jobs:
             echo "expected one package in out/, found ${#files[@]}"
             exit 1
           fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --timeout 480
 
       - name: Keep the files
         uses: actions/upload-artifact@v7

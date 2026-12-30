@@ -38,7 +38,11 @@ Open **Actions**, choose **Juicer builds**, then **Run workflow**. Runs are only
 | `mac_machine` | GitHub machine for the Apple-processor build (`macos-26` or `macos-15`) | `macos-26` |
 | `publish` | Put the files on the pre-release `juicer-preview` of this repository | off |
 
-A new run for the same `source_ref` cancels an older one that is still going.
+A new run for the same `source_ref` and the same `builds` cancels an older one that is still going.
+
+GitHub often has no free machine for the Apple-processor build. That job is then cancelled after about
+15 minutes without having started. Start a run for `macos-arm64` alone and try again later; the other
+systems can be built and published without it.
 
 ## Where the files appear
 
