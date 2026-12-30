@@ -910,8 +910,6 @@ jobs:
     if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' windows-x64 ') }}
     runs-on: windows-2025
     timeout-minutes: 90
-    # The Windows packaging command is not settled yet, so this job must not fail the run.
-    continue-on-error: true
     outputs:
       assemble: ${{ steps.assemble.outcome }}
       package: ${{ steps.package.outcome }}
@@ -968,14 +966,13 @@ jobs:
           tool="$GITHUB_WORKSPACE/fit-tool/llama-fit-params.exe"
           node scripts/assemble.mjs --platform windows-x64 --fit-tool "$tool"
 
-      # PLACEHOLDER: the Windows packaging command is not settled. The exact options will follow.
-      # Until then this job is expected to stop here or at the self-check.
-      - name: Pack (placeholder)
+      # Uses the 7-Zip that GitHub's Windows machines already have.
+      - name: Pack
         id: package
         working-directory: src
         run: |
           set -euo pipefail
-          node aidevgen/package.mjs
+          node aidevgen/package.mjs --out ../out --preview
 
       - name: Look for the test model
         uses: actions/cache@v5
@@ -1004,12 +1001,13 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          files=("$PWD"/../out/Juicer-*-windows-x64-PREVIEW.exe)
-          if [ "${#files[@]}" -ne 1 ]; then
-            echo "expected one package in out/, found ${#files[@]}"
+          # the check runs on the folder the installer was made from
+          folders=("$PWD"/../out/Juicer-*/)
+          if [ "${#folders[@]}" -ne 1 ]; then
+            echo "expected one package folder in out/, found ${#folders[@]}"
             exit 1
           fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+          node scripts/self-check.mjs --package "${folders[0]%/}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
 
       - name: Keep the files
         uses: actions/upload-artifact@v7

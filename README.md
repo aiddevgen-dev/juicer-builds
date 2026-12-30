@@ -16,7 +16,8 @@ model, but not yet tried on a real device of that kind.
 | `macos-x64` | Mac with Intel processor | macOS 13.3 |
 | `windows-x64` | Windows, 64-bit | Windows 10 |
 
-The Windows build is not finished: its packaging step is a placeholder, so it makes no file yet.
+The Windows file is an installer (`Juicer-<version>-windows-x64-PREVIEW.exe`). It is not signed, so Windows may
+warn before running it. The check runs on the folder the installer is made from, not on the installer itself.
 
 ## Start a run
 
@@ -38,8 +39,9 @@ A new run for the same `source_ref` cancels an older one that is still going.
   They are kept for 7 days. The page also has a table with the result for each system.
   This repository is public, so other people signed in to GitHub can download these files.
 - **With `publish` ticked**, also on the pre-release `juicer-<version>-preview`, after every chosen
-  Linux and Mac build has passed. Each package is there under two names: with the version, and without it
-  (`Juicer-<system>-PREVIEW.tar.gz`). `SHA256SUMS.txt` lists the checksums.
+  Linux and Mac build has passed; the Windows file is included when its build passed too. Each package is there
+  under two names: with the version, and without it (`Juicer-<system>-PREVIEW.tar.gz`, for Windows `.exe`).
+  `SHA256SUMS.txt` lists the checksums.
   The address of a file includes the release name, so it changes when the version changes.
 
 ## The one secret
