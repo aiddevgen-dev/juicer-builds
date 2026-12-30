@@ -34,9 +34,9 @@ on:
         required: true
         default: 'all'
       mac_machine:
-        description: 'GitHub machine for the Apple-processor build (macos-26 or macos-15)'
+        description: 'GitHub machine for the Apple-processor build (macos-15 or macos-26)'
         required: true
-        default: 'macos-26'
+        default: 'macos-15'
       publish:
         description: 'Put the files on a pre-release of this repository'
         type: boolean
@@ -48,10 +48,11 @@ permissions:
 
 # A new run for the same source and the same systems cancels an older one that is still going.
 # Runs for different systems go side by side (for example the Apple-processor build on its own,
-# when GitHub has no free machine for it).
+# when GitHub has no free machine for it). A run that publishes is never cancelled by a newer one,
+# so the pre-release is not left half changed: the newer one waits for it.
 concurrency:
-  group: juicer-builds-${{ inputs.source_ref }}-${{ inputs.builds }}
-  cancel-in-progress: true
+  group: juicer-builds-${{ inputs.source_ref }}-${{ inputs.builds }}-${{ inputs.publish && 'publish' || 'build' }}
+  cancel-in-progress: ${{ !inputs.publish }}
 
 defaults:
   run:
@@ -70,8 +71,49 @@ env:
 
 jobs:
 
+  # ------------------------------------------------------------------ the inputs must make sense
+  # A mistyped system name would otherwise build nothing and still look fine.
+  check-inputs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the system names and the Mac machine
+        env:
+          BUILDS: ${{ inputs.builds }}
+          MAC_MACHINE: ${{ inputs.mac_machine }}
+        run: |
+          set -euo pipefail
+          set -f
+          names="linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"
+          builds="$(printf '%s' "$BUILDS" | tr 'A-Z' 'a-z')"
+          bad=""
+          case "$builds" in
+            all) ;;
+            ''|*[!a-z0-9\ -]*) bad=" \"$BUILDS\"" ;;
+            *)
+              count=0
+              for name in $builds; do
+                count=$((count + 1))
+                case " $names " in
+                  *" $name "*) ;;
+                  *) bad="$bad $name" ;;
+                esac
+              done
+              if [ "$count" -eq 0 ]; then bad=" (nothing)"; fi
+              ;;
+          esac
+          if [ -n "$bad" ]; then
+            echo "::error::builds: not a system name:$bad. Write all, or names separated by spaces: $names"
+            exit 1
+          fi
+          case "$MAC_MACHINE" in
+            macos-15|macos-26) ;;
+            *) echo "::error::mac_machine must be macos-15 or macos-26."; exit 1 ;;
+          esac
+
   # ------------------------------------------------------------------ linux-x64
   fit-tool-linux-x64:
+    needs: check-inputs
     if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-x64 ') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 60
@@ -275,6 +317,7 @@ jobs:
 
   # ------------------------------------------------------------------ linux-arm64
   fit-tool-linux-arm64:
+    needs: check-inputs
     if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-arm64 ') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -478,6 +521,7 @@ jobs:
 
   # ------------------------------------------------------------------ macos-arm64
   fit-tool-macos-arm64:
+    needs: check-inputs
     if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' macos-arm64 ') }}
     runs-on: ${{ inputs.mac_machine }}
     timeout-minutes: 60
@@ -675,6 +719,7 @@ jobs:
 
   # ------------------------------------------------------------------ macos-x64
   fit-tool-macos-x64:
+    needs: check-inputs
     if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' macos-x64 ') }}
     runs-on: macos-15-intel
     timeout-minutes: 60
@@ -872,6 +917,7 @@ jobs:
 
   # ------------------------------------------------------------------ windows-x64
   fit-tool-windows-x64:
+    needs: check-inputs
     if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' windows-x64 ') }}
     runs-on: windows-2025
     timeout-minutes: 60
@@ -1069,13 +1115,14 @@ jobs:
   # Runs only when every chosen system passed. Files of systems left out of this run stay as they are.
   publish:
     needs:
+      - check-inputs
       - build-linux-x64
       - build-linux-arm64
       - build-macos-arm64
       - build-macos-x64
       - build-windows-x64
     if: >-
-      ${{ !cancelled() && inputs.publish &&
+      ${{ !cancelled() && inputs.publish && needs.check-inputs.result == 'success' &&
       (needs.build-linux-x64.result == 'success' || !(inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-x64 '))) &&
       (needs.build-linux-arm64.result == 'success' || !(inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-arm64 '))) &&
       (needs.build-macos-arm64.result == 'success' || !(inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' macos-arm64 '))) &&

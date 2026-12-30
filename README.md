@@ -44,10 +44,12 @@ Open **Actions**, choose **Juicer builds**, then **Run workflow**. Runs are only
 | `version` | Juicer version, used in the file names | `3.1.0` |
 | `engine_ref` | Tag of the public [engine source](https://github.com/aiddevgen-dev/aidevgen-engine) for the memory tool | `v1.2.7` |
 | `builds` | `all`, or system names separated by spaces, for example `linux-x64 macos-arm64` | `all` |
-| `mac_machine` | GitHub machine for the Apple-processor build (`macos-26` or `macos-15`) | `macos-26` |
+| `mac_machine` | GitHub machine for the Apple-processor build (`macos-15` or `macos-26`) | `macos-15` |
 | `publish` | Put the files on the pre-release `juicer-preview` of this repository | off |
 
 A new run for the same `source_ref` and the same `builds` cancels an older one that is still going.
+A run with `publish` ticked is never cancelled this way: a newer one waits until it has finished.
+A system name that is not in the table above stops the run at once with an error.
 
 GitHub often has no free machine for the Apple-processor build. That job is then cancelled after about
 15 minutes without having started. Start a run for `macos-arm64` alone and try again later; the other
