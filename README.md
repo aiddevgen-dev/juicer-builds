@@ -26,10 +26,11 @@ Open **Actions**, choose **Juicer builds**, then **Run workflow**. Runs are only
 | Input | Meaning | Default |
 |---|---|---|
 | `source_ref` | Branch or tag of the Juicer source | `other-systems` |
+| `version` | Juicer version, used in the file names | `3.1.0` |
 | `engine_ref` | Tag of the public [engine source](https://github.com/aiddevgen-dev/aidevgen-engine) for the memory tool | `v1.2.7` |
 | `builds` | `all`, or system names separated by spaces, for example `linux-x64 macos-arm64` | `all` |
 | `mac_machine` | GitHub machine for the Apple-processor build (`macos-26` or `macos-15`) | `macos-26` |
-| `publish` | Put the files on a pre-release of this repository | off |
+| `publish` | Put the files on the pre-release `juicer-preview` of this repository | off |
 
 A new run for the same `source_ref` cancels an older one that is still going.
 
@@ -38,11 +39,15 @@ A new run for the same `source_ref` cancels an older one that is still going.
 - **On the run's page**, under Artifacts, as `juicer-<system>`: the package and its checksum file.
   They are kept for 7 days. The page also has a table with the result for each system.
   This repository is public, so other people signed in to GitHub can download these files.
-- **With `publish` ticked**, also on the pre-release `juicer-<version>-preview`, after every chosen
-  Linux and Mac build has passed; the Windows file is included when its build passed too. Each package is there
-  under two names: with the version, and without it (`Juicer-<system>-PREVIEW.tar.gz`, for Windows `.exe`).
-  `SHA256SUMS.txt` lists the checksums.
-  The address of a file includes the release name, so it changes when the version changes.
+- **With `publish` ticked**, also on the pre-release `juicer-preview`, but only when every chosen system
+  has passed. Each package is there under two names: with the version, and without it
+  (`Juicer-<system>-PREVIEW.tar.gz`, for Windows `.exe`). The name without the version never changes,
+  so a download link can stay the same from version to version:
+
+  `https://github.com/aiddevgen-dev/juicer-builds/releases/download/juicer-preview/Juicer-<system>-PREVIEW.tar.gz`
+
+  A run for some systems only replaces the files of those systems and leaves the others as they are.
+  An older version of a replaced file is removed. `SHA256SUMS.txt` always lists the checksum of every package.
 
 ## The one secret
 
