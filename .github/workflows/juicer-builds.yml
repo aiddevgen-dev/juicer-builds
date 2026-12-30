@@ -63,6 +63,9 @@ env:
   # A small public model for the self-check, pinned by its SHA-256.
   MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
   MODEL_FILE: qwen2.5-0.5b-instruct-q4_k_m.gguf
+  # During the self-check Juicer downloads the same file itself from this public repository,
+  # as a first start does; the result is compared with the pinned file.
+  MODEL_REPO: Qwen/Qwen2.5-0.5B-Instruct-GGUF
   MODEL_SHA256: 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
 
 jobs:
@@ -237,7 +240,7 @@ jobs:
             echo "expected one package in out/, found ${#files[@]}"
             exit 1
           fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
@@ -440,7 +443,7 @@ jobs:
             echo "expected one package in out/, found ${#files[@]}"
             exit 1
           fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
@@ -637,7 +640,7 @@ jobs:
             echo "expected one package in out/, found ${#files[@]}"
             exit 1
           fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --timeout 480
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO" --timeout 480
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
@@ -834,7 +837,7 @@ jobs:
             echo "expected one package in out/, found ${#files[@]}"
             exit 1
           fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --timeout 480
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO" --timeout 480
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
@@ -1029,7 +1032,7 @@ jobs:
             echo "expected one package folder in out/, found ${#folders[@]}"
             exit 1
           fi
-          node scripts/self-check.mjs --package "${folders[0]%/}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+          node scripts/self-check.mjs --package "${folders[0]%/}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
