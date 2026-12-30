@@ -6,6 +6,15 @@ The builds run on GitHub's machines. Only the build steps are here: the Juicer s
 Every file made here has **PREVIEW** in its name. It has been checked on a GitHub machine with a small
 model, but not yet tried on a real device of that kind.
 
+The check, on each system, before a file is kept:
+
+- the package is unpacked and started the way a new user starts it;
+- Juicer downloads the small model by itself and starts it;
+- one chat question is asked and answered;
+- the agent runs a command and writes, reads, changes and finds files in a project folder, and a command
+  that tries to write outside that folder is stopped;
+- everything is stopped again, and nothing may be left running.
+
 ## Download
 
 The files are on the pre-release page, with a link for each system:
