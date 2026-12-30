@@ -76,9 +76,10 @@ Assert-LastExit 'model download'
 
 # the program writes its report to the error stream; that must not stop this script
 $ErrorActionPreference = 'Continue'
-$answer = & $tool -m $model -fa on -ctk q8_0 -ctv q8_0 -np 1 -ngl 0 -dev none -fitp on -v 2> $log
+$answer = & $tool -m $model -fa on -np 1 -ngl 0 -dev none -fitp on -v 2> $log
 $code = $LASTEXITCODE
-Get-Content -LiteralPath $log
+# the full log is long: the last lines say what happened
+Get-Content -LiteralPath $log -Tail 40
 Write-Host '--- its answer'
 $answer
 Remove-Item -LiteralPath $work -Recurse -Force

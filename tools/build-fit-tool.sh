@@ -98,9 +98,10 @@ check() {
   work="$(mktemp -d)"
   curl -L --fail --retry 3 -o "$work/tiny.gguf" "$TINY_MODEL_URL"
   code=0
-  "$tool" -m "$work/tiny.gguf" -fa on -ctk q8_0 -ctv q8_0 -np 1 -ngl 0 -dev none -fitp on -v \
+  "$tool" -m "$work/tiny.gguf" -fa on -np 1 -ngl 0 -dev none -fitp on -v \
     > "$work/out.txt" 2> "$work/log.txt" || code=$?
-  cat "$work/log.txt"
+  # the full log is long: the last lines say what happened
+  tail -n 40 "$work/log.txt"
   echo "--- its answer"
   cat "$work/out.txt"
   answer="$(cat "$work/out.txt")"
