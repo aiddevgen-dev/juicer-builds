@@ -1,0 +1,2 @@
+# Scripts must keep Unix line ends on every machine.
+* text=auto eol=lf

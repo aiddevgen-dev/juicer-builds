@@ -1,0 +1,1175 @@
+# Juicer builds: one Juicer package for each system, made on GitHub's machines.
+#
+# For each system two jobs run:
+#   fit-tool-<system>  compiles a small memory tool from the public engine source. Uses no secret.
+#   build-<system>     puts Juicer together from its private source, packs it, checks it and keeps
+#                      the files on the run's page for 7 days.
+# If "publish" is ticked, a last job puts the files on a pre-release of this repository.
+#
+# Every file made here has PREVIEW in its name: it has only been tried on a GitHub machine,
+# not on a real device of that kind.
+#
+# Start it by hand: Actions -> "Juicer builds" -> Run workflow. See README.md.
+
+name: Juicer builds
+run-name: ${{ inputs.source_ref }} / ${{ inputs.builds }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: 'Branch or tag of the Juicer source'
+        required: true
+        default: 'other-systems'
+      engine_ref:
+        description: 'Tag of the public engine source the memory tool is compiled from'
+        required: true
+        default: 'v1.2.7'
+      builds:
+        description: 'all, or system names separated by spaces'
+        required: true
+        default: 'all'
+      mac_machine:
+        description: 'GitHub machine for the Apple-processor build (macos-26 or macos-15)'
+        required: true
+        default: 'macos-26'
+      publish:
+        description: 'Put the files on a pre-release of this repository'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+# A new run for the same source cancels an older one that is still going.
+concurrency:
+  group: juicer-builds-${{ inputs.source_ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # A small public model for the self-check, pinned by its SHA-256.
+  MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+  MODEL_FILE: qwen2.5-0.5b-instruct-q4_k_m.gguf
+  MODEL_SHA256: 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
+
+jobs:
+
+  # ------------------------------------------------------------------ linux-x64
+  fit-tool-linux-x64:
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-x64 ') }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    outputs:
+      result: ${{ steps.line.outputs.result }}
+    steps:
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Look for a tool compiled earlier
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: fit-out
+          key: fit-tool-linux-x64-${{ inputs.engine_ref }}-${{ hashFiles('recipe/tools/build-fit-tool.sh') }}
+
+      - name: Get the engine source
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/aidevgen-engine
+          ref: ${{ inputs.engine_ref }}
+          path: engine
+          persist-credentials: false
+
+      - name: Compile the memory tool
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          sh recipe/tools/build-fit-tool.sh build linux-x64 engine fit-out
+
+      - name: Check that it starts
+        run: |
+          set -euo pipefail
+          sh recipe/tools/build-fit-tool.sh check fit-out
+
+      - name: Keep the tool
+        uses: actions/upload-artifact@v7
+        with:
+          name: fit-tool-linux-x64
+          retention-days: 7
+          if-no-files-found: error
+          path: fit-out/
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          echo "result=$RESULT" >> "$GITHUB_OUTPUT"
+          echo "| fit-tool-linux-x64 | $RESULT |" >> "$GITHUB_STEP_SUMMARY"
+
+  build-linux-x64:
+    needs: fit-tool-linux-x64
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-x64 ') }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    outputs:
+      assemble: ${{ steps.assemble.outcome }}
+      package: ${{ steps.package.outcome }}
+      check: ${{ steps.check.outcome }}
+      file: ${{ steps.line.outputs.file }}
+      size: ${{ steps.line.outputs.size }}
+    steps:
+      - name: The key for the source must be set
+        env:
+          KEY_IS_SET: ${{ secrets.JUICER_SOURCE_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$KEY_IS_SET" != "true" ]; then
+            echo "::error::The secret JUICER_SOURCE_TOKEN is not set in this repository (see README.md)."
+            exit 1
+          fi
+
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Get the Juicer source
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/juicer
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.JUICER_SOURCE_TOKEN }}
+          path: src
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: System packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xz-utils libgomp1
+
+      - name: Get the memory tool
+        uses: actions/download-artifact@v8
+        with:
+          name: fit-tool-linux-x64
+          path: fit-tool
+
+      - name: Put Juicer together
+        id: assemble
+        working-directory: src
+        run: |
+          set -euo pipefail
+          tool="$GITHUB_WORKSPACE/fit-tool/llama-fit-params"
+          # a downloaded file has lost its "may run" mark
+          chmod +x "$tool"
+          node scripts/assemble.mjs --platform linux-x64 --fit-tool "$tool"
+
+      - name: Pack
+        id: package
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node aidevgen/package-unix.mjs --platform linux-x64 --out ../out
+
+      - name: Look for the test model
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/model
+          key: test-model-${{ env.MODEL_SHA256 }}
+
+      - name: Get the test model and check it
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/model"
+          cd "$RUNNER_TEMP/model"
+          if [ ! -f "$MODEL_FILE" ]; then
+            curl -L --fail --retry 3 -o "$MODEL_FILE.part" "$MODEL_URL"
+            mv "$MODEL_FILE.part" "$MODEL_FILE"
+          fi
+          if command -v sha256sum > /dev/null; then
+            echo "$MODEL_SHA256  $MODEL_FILE" | sha256sum -c -
+          else
+            echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
+          fi
+
+      - name: Self-check of the package
+        id: check
+        working-directory: src
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$PWD"/../out/Juicer-*-linux-x64-PREVIEW.tar.gz)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "expected one package in out/, found ${#files[@]}"
+            exit 1
+          fi
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+
+      - name: Keep the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: juicer-linux-x64
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            out/Juicer-*-linux-x64-PREVIEW.tar.gz
+            out/Juicer-*-linux-x64-PREVIEW.tar.gz.sha256
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          ASSEMBLE: ${{ steps.assemble.outcome }}
+          PACKAGE: ${{ steps.package.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          file=""
+          size=""
+          for f in out/Juicer-*-linux-x64-PREVIEW.tar.gz; do
+            file="$(basename "$f")"
+            size="$(( $(wc -c < "$f") / 1000000 )) MB"
+          done
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          echo "| build-linux-x64 | assemble: $ASSEMBLE | package: $PACKAGE | self-check: $CHECK | $file $size |" >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ linux-arm64
+  fit-tool-linux-arm64:
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-arm64 ') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    outputs:
+      result: ${{ steps.line.outputs.result }}
+    steps:
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Look for a tool compiled earlier
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: fit-out
+          key: fit-tool-linux-arm64-${{ inputs.engine_ref }}-${{ hashFiles('recipe/tools/build-fit-tool.sh') }}
+
+      - name: Get the engine source
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/aidevgen-engine
+          ref: ${{ inputs.engine_ref }}
+          path: engine
+          persist-credentials: false
+
+      - name: Compile the memory tool
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          sh recipe/tools/build-fit-tool.sh build linux-arm64 engine fit-out
+
+      - name: Check that it starts
+        run: |
+          set -euo pipefail
+          sh recipe/tools/build-fit-tool.sh check fit-out
+
+      - name: Keep the tool
+        uses: actions/upload-artifact@v7
+        with:
+          name: fit-tool-linux-arm64
+          retention-days: 7
+          if-no-files-found: error
+          path: fit-out/
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          echo "result=$RESULT" >> "$GITHUB_OUTPUT"
+          echo "| fit-tool-linux-arm64 | $RESULT |" >> "$GITHUB_STEP_SUMMARY"
+
+  build-linux-arm64:
+    needs: fit-tool-linux-arm64
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-arm64 ') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    outputs:
+      assemble: ${{ steps.assemble.outcome }}
+      package: ${{ steps.package.outcome }}
+      check: ${{ steps.check.outcome }}
+      file: ${{ steps.line.outputs.file }}
+      size: ${{ steps.line.outputs.size }}
+    steps:
+      - name: The key for the source must be set
+        env:
+          KEY_IS_SET: ${{ secrets.JUICER_SOURCE_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$KEY_IS_SET" != "true" ]; then
+            echo "::error::The secret JUICER_SOURCE_TOKEN is not set in this repository (see README.md)."
+            exit 1
+          fi
+
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Get the Juicer source
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/juicer
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.JUICER_SOURCE_TOKEN }}
+          path: src
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: System packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xz-utils libgomp1
+
+      - name: Get the memory tool
+        uses: actions/download-artifact@v8
+        with:
+          name: fit-tool-linux-arm64
+          path: fit-tool
+
+      - name: Put Juicer together
+        id: assemble
+        working-directory: src
+        run: |
+          set -euo pipefail
+          tool="$GITHUB_WORKSPACE/fit-tool/llama-fit-params"
+          # a downloaded file has lost its "may run" mark
+          chmod +x "$tool"
+          node scripts/assemble.mjs --platform linux-arm64 --fit-tool "$tool"
+
+      - name: Pack
+        id: package
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node aidevgen/package-unix.mjs --platform linux-arm64 --out ../out
+
+      - name: Look for the test model
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/model
+          key: test-model-${{ env.MODEL_SHA256 }}
+
+      - name: Get the test model and check it
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/model"
+          cd "$RUNNER_TEMP/model"
+          if [ ! -f "$MODEL_FILE" ]; then
+            curl -L --fail --retry 3 -o "$MODEL_FILE.part" "$MODEL_URL"
+            mv "$MODEL_FILE.part" "$MODEL_FILE"
+          fi
+          if command -v sha256sum > /dev/null; then
+            echo "$MODEL_SHA256  $MODEL_FILE" | sha256sum -c -
+          else
+            echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
+          fi
+
+      - name: Self-check of the package
+        id: check
+        working-directory: src
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$PWD"/../out/Juicer-*-linux-arm64-PREVIEW.tar.gz)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "expected one package in out/, found ${#files[@]}"
+            exit 1
+          fi
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+
+      - name: Keep the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: juicer-linux-arm64
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            out/Juicer-*-linux-arm64-PREVIEW.tar.gz
+            out/Juicer-*-linux-arm64-PREVIEW.tar.gz.sha256
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          ASSEMBLE: ${{ steps.assemble.outcome }}
+          PACKAGE: ${{ steps.package.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          file=""
+          size=""
+          for f in out/Juicer-*-linux-arm64-PREVIEW.tar.gz; do
+            file="$(basename "$f")"
+            size="$(( $(wc -c < "$f") / 1000000 )) MB"
+          done
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          echo "| build-linux-arm64 | assemble: $ASSEMBLE | package: $PACKAGE | self-check: $CHECK | $file $size |" >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ macos-arm64
+  fit-tool-macos-arm64:
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' macos-arm64 ') }}
+    runs-on: ${{ inputs.mac_machine }}
+    timeout-minutes: 60
+    outputs:
+      result: ${{ steps.line.outputs.result }}
+    steps:
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Look for a tool compiled earlier
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: fit-out
+          key: fit-tool-macos-arm64-${{ inputs.engine_ref }}-${{ hashFiles('recipe/tools/build-fit-tool.sh') }}
+
+      - name: Get the engine source
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/aidevgen-engine
+          ref: ${{ inputs.engine_ref }}
+          path: engine
+          persist-credentials: false
+
+      - name: Compile the memory tool
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          sh recipe/tools/build-fit-tool.sh build macos-arm64 engine fit-out
+
+      - name: Check that it starts
+        run: |
+          set -euo pipefail
+          sh recipe/tools/build-fit-tool.sh check fit-out
+
+      - name: Keep the tool
+        uses: actions/upload-artifact@v7
+        with:
+          name: fit-tool-macos-arm64
+          retention-days: 7
+          if-no-files-found: error
+          path: fit-out/
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          echo "result=$RESULT" >> "$GITHUB_OUTPUT"
+          echo "| fit-tool-macos-arm64 | $RESULT |" >> "$GITHUB_STEP_SUMMARY"
+
+  build-macos-arm64:
+    needs: fit-tool-macos-arm64
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' macos-arm64 ') }}
+    runs-on: ${{ inputs.mac_machine }}
+    timeout-minutes: 90
+    outputs:
+      assemble: ${{ steps.assemble.outcome }}
+      package: ${{ steps.package.outcome }}
+      check: ${{ steps.check.outcome }}
+      file: ${{ steps.line.outputs.file }}
+      size: ${{ steps.line.outputs.size }}
+    steps:
+      - name: The key for the source must be set
+        env:
+          KEY_IS_SET: ${{ secrets.JUICER_SOURCE_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$KEY_IS_SET" != "true" ]; then
+            echo "::error::The secret JUICER_SOURCE_TOKEN is not set in this repository (see README.md)."
+            exit 1
+          fi
+
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Get the Juicer source
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/juicer
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.JUICER_SOURCE_TOKEN }}
+          path: src
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Get the memory tool
+        uses: actions/download-artifact@v8
+        with:
+          name: fit-tool-macos-arm64
+          path: fit-tool
+
+      - name: Put Juicer together
+        id: assemble
+        working-directory: src
+        run: |
+          set -euo pipefail
+          tool="$GITHUB_WORKSPACE/fit-tool/llama-fit-params"
+          # a downloaded file has lost its "may run" mark
+          chmod +x "$tool"
+          node scripts/assemble.mjs --platform macos-arm64 --fit-tool "$tool"
+
+      - name: Pack
+        id: package
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node aidevgen/package-unix.mjs --platform macos-arm64 --out ../out
+
+      - name: Look for the test model
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/model
+          key: test-model-${{ env.MODEL_SHA256 }}
+
+      - name: Get the test model and check it
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/model"
+          cd "$RUNNER_TEMP/model"
+          if [ ! -f "$MODEL_FILE" ]; then
+            curl -L --fail --retry 3 -o "$MODEL_FILE.part" "$MODEL_URL"
+            mv "$MODEL_FILE.part" "$MODEL_FILE"
+          fi
+          if command -v sha256sum > /dev/null; then
+            echo "$MODEL_SHA256  $MODEL_FILE" | sha256sum -c -
+          else
+            echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
+          fi
+
+      - name: Self-check of the package
+        id: check
+        working-directory: src
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$PWD"/../out/Juicer-*-macos-arm64-PREVIEW.tar.gz)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "expected one package in out/, found ${#files[@]}"
+            exit 1
+          fi
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+
+      - name: Keep the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: juicer-macos-arm64
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            out/Juicer-*-macos-arm64-PREVIEW.tar.gz
+            out/Juicer-*-macos-arm64-PREVIEW.tar.gz.sha256
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          ASSEMBLE: ${{ steps.assemble.outcome }}
+          PACKAGE: ${{ steps.package.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          file=""
+          size=""
+          for f in out/Juicer-*-macos-arm64-PREVIEW.tar.gz; do
+            file="$(basename "$f")"
+            size="$(( $(wc -c < "$f") / 1000000 )) MB"
+          done
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          echo "| build-macos-arm64 | assemble: $ASSEMBLE | package: $PACKAGE | self-check: $CHECK | $file $size |" >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ macos-x64
+  fit-tool-macos-x64:
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' macos-x64 ') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    outputs:
+      result: ${{ steps.line.outputs.result }}
+    steps:
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Look for a tool compiled earlier
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: fit-out
+          key: fit-tool-macos-x64-${{ inputs.engine_ref }}-${{ hashFiles('recipe/tools/build-fit-tool.sh') }}
+
+      - name: Get the engine source
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/aidevgen-engine
+          ref: ${{ inputs.engine_ref }}
+          path: engine
+          persist-credentials: false
+
+      - name: Compile the memory tool
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          sh recipe/tools/build-fit-tool.sh build macos-x64 engine fit-out
+
+      - name: Check that it starts
+        run: |
+          set -euo pipefail
+          sh recipe/tools/build-fit-tool.sh check fit-out
+
+      - name: Keep the tool
+        uses: actions/upload-artifact@v7
+        with:
+          name: fit-tool-macos-x64
+          retention-days: 7
+          if-no-files-found: error
+          path: fit-out/
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          echo "result=$RESULT" >> "$GITHUB_OUTPUT"
+          echo "| fit-tool-macos-x64 | $RESULT |" >> "$GITHUB_STEP_SUMMARY"
+
+  build-macos-x64:
+    needs: fit-tool-macos-x64
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' macos-x64 ') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    outputs:
+      assemble: ${{ steps.assemble.outcome }}
+      package: ${{ steps.package.outcome }}
+      check: ${{ steps.check.outcome }}
+      file: ${{ steps.line.outputs.file }}
+      size: ${{ steps.line.outputs.size }}
+    steps:
+      - name: The key for the source must be set
+        env:
+          KEY_IS_SET: ${{ secrets.JUICER_SOURCE_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$KEY_IS_SET" != "true" ]; then
+            echo "::error::The secret JUICER_SOURCE_TOKEN is not set in this repository (see README.md)."
+            exit 1
+          fi
+
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Get the Juicer source
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/juicer
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.JUICER_SOURCE_TOKEN }}
+          path: src
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Get the memory tool
+        uses: actions/download-artifact@v8
+        with:
+          name: fit-tool-macos-x64
+          path: fit-tool
+
+      - name: Put Juicer together
+        id: assemble
+        working-directory: src
+        run: |
+          set -euo pipefail
+          tool="$GITHUB_WORKSPACE/fit-tool/llama-fit-params"
+          # a downloaded file has lost its "may run" mark
+          chmod +x "$tool"
+          node scripts/assemble.mjs --platform macos-x64 --fit-tool "$tool"
+
+      - name: Pack
+        id: package
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node aidevgen/package-unix.mjs --platform macos-x64 --out ../out
+
+      - name: Look for the test model
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/model
+          key: test-model-${{ env.MODEL_SHA256 }}
+
+      - name: Get the test model and check it
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/model"
+          cd "$RUNNER_TEMP/model"
+          if [ ! -f "$MODEL_FILE" ]; then
+            curl -L --fail --retry 3 -o "$MODEL_FILE.part" "$MODEL_URL"
+            mv "$MODEL_FILE.part" "$MODEL_FILE"
+          fi
+          if command -v sha256sum > /dev/null; then
+            echo "$MODEL_SHA256  $MODEL_FILE" | sha256sum -c -
+          else
+            echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
+          fi
+
+      - name: Self-check of the package
+        id: check
+        working-directory: src
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$PWD"/../out/Juicer-*-macos-x64-PREVIEW.tar.gz)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "expected one package in out/, found ${#files[@]}"
+            exit 1
+          fi
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+
+      - name: Keep the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: juicer-macos-x64
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            out/Juicer-*-macos-x64-PREVIEW.tar.gz
+            out/Juicer-*-macos-x64-PREVIEW.tar.gz.sha256
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          ASSEMBLE: ${{ steps.assemble.outcome }}
+          PACKAGE: ${{ steps.package.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          file=""
+          size=""
+          for f in out/Juicer-*-macos-x64-PREVIEW.tar.gz; do
+            file="$(basename "$f")"
+            size="$(( $(wc -c < "$f") / 1000000 )) MB"
+          done
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          echo "| build-macos-x64 | assemble: $ASSEMBLE | package: $PACKAGE | self-check: $CHECK | $file $size |" >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ windows-x64
+  fit-tool-windows-x64:
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' windows-x64 ') }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    continue-on-error: true
+    outputs:
+      result: ${{ steps.line.outputs.result }}
+    steps:
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Look for a tool compiled earlier
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: fit-out
+          key: fit-tool-windows-x64-${{ inputs.engine_ref }}-${{ hashFiles('recipe/tools/build-fit-tool.ps1') }}
+
+      - name: Get the engine source
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/aidevgen-engine
+          ref: ${{ inputs.engine_ref }}
+          path: engine
+          persist-credentials: false
+
+      - name: Compile the memory tool
+        if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+        shell: pwsh
+        run: ./recipe/tools/build-fit-tool.ps1 build engine fit-out
+
+      - name: Check that it starts
+        shell: pwsh
+        run: ./recipe/tools/build-fit-tool.ps1 check fit-out
+
+      - name: Keep the tool
+        uses: actions/upload-artifact@v7
+        with:
+          name: fit-tool-windows-x64
+          retention-days: 7
+          if-no-files-found: error
+          path: fit-out/
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          echo "result=$RESULT" >> "$GITHUB_OUTPUT"
+          echo "| fit-tool-windows-x64 | $RESULT |" >> "$GITHUB_STEP_SUMMARY"
+
+  build-windows-x64:
+    needs: fit-tool-windows-x64
+    if: ${{ inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' windows-x64 ') }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    # The Windows packaging command is not settled yet, so this job must not fail the run.
+    continue-on-error: true
+    outputs:
+      assemble: ${{ steps.assemble.outcome }}
+      package: ${{ steps.package.outcome }}
+      check: ${{ steps.check.outcome }}
+      file: ${{ steps.line.outputs.file }}
+      size: ${{ steps.line.outputs.size }}
+    steps:
+      - name: The key for the source must be set
+        env:
+          KEY_IS_SET: ${{ secrets.JUICER_SOURCE_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$KEY_IS_SET" != "true" ]; then
+            echo "::error::The secret JUICER_SOURCE_TOKEN is not set in this repository (see README.md)."
+            exit 1
+          fi
+
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          path: recipe
+          persist-credentials: false
+
+      - name: Get the Juicer source
+        uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/juicer
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.JUICER_SOURCE_TOKEN }}
+          path: src
+          persist-credentials: false
+
+      - name: Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Get the memory tool
+        uses: actions/download-artifact@v8
+        with:
+          name: fit-tool-windows-x64
+          path: fit-tool
+
+      - name: Put Juicer together
+        id: assemble
+        working-directory: src
+        run: |
+          set -euo pipefail
+          tool="$GITHUB_WORKSPACE/fit-tool/llama-fit-params.exe"
+          node scripts/assemble.mjs --platform windows-x64 --fit-tool "$tool"
+
+      # PLACEHOLDER: the Windows packaging command is not settled. The exact options will follow.
+      # Until then this job is expected to stop here or at the self-check.
+      - name: Pack (placeholder)
+        id: package
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node aidevgen/package.mjs
+
+      - name: Look for the test model
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/model
+          key: test-model-${{ env.MODEL_SHA256 }}
+
+      - name: Get the test model and check it
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/model"
+          cd "$RUNNER_TEMP/model"
+          if [ ! -f "$MODEL_FILE" ]; then
+            curl -L --fail --retry 3 -o "$MODEL_FILE.part" "$MODEL_URL"
+            mv "$MODEL_FILE.part" "$MODEL_FILE"
+          fi
+          if command -v sha256sum > /dev/null; then
+            echo "$MODEL_SHA256  $MODEL_FILE" | sha256sum -c -
+          else
+            echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
+          fi
+
+      - name: Self-check of the package
+        id: check
+        working-directory: src
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$PWD"/../out/Juicer-*-windows-x64-PREVIEW.exe)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "expected one package in out/, found ${#files[@]}"
+            exit 1
+          fi
+          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE"
+
+      - name: Keep the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: juicer-windows-x64
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            out/Juicer-*-windows-x64-PREVIEW.exe
+            out/Juicer-*-windows-x64-PREVIEW.exe.sha256
+
+      - name: Result line
+        id: line
+        if: ${{ always() }}
+        env:
+          ASSEMBLE: ${{ steps.assemble.outcome }}
+          PACKAGE: ${{ steps.package.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          file=""
+          size=""
+          for f in out/Juicer-*-windows-x64-PREVIEW.exe; do
+            file="$(basename "$f")"
+            size="$(( $(wc -c < "$f") / 1000000 )) MB"
+          done
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "size=$size" >> "$GITHUB_OUTPUT"
+          echo "| build-windows-x64 | assemble: $ASSEMBLE | package: $PACKAGE | self-check: $CHECK | $file $size |" >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ pre-release (only when asked)
+  # Windows is waited for but cannot block: it is left out of the conditions below.
+  publish:
+    needs:
+      - build-linux-x64
+      - build-linux-arm64
+      - build-macos-arm64
+      - build-macos-x64
+      - build-windows-x64
+    if: >-
+      ${{ !cancelled() && inputs.publish &&
+      (needs.build-linux-x64.result == 'success' || !(inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-x64 '))) &&
+      (needs.build-linux-arm64.result == 'success' || !(inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' linux-arm64 '))) &&
+      (needs.build-macos-arm64.result == 'success' || !(inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' macos-arm64 '))) &&
+      (needs.build-macos-x64.result == 'success' || !(inputs.builds == 'all' || contains(format(' {0} ', inputs.builds), ' macos-x64 '))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Get the files of this run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: juicer-*
+          merge-multiple: true
+          path: new
+
+      - name: Put them on the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          # Check each package against its checksum file and read the version from the names.
+          version=""
+          packages=()
+          keys=()
+          for f in new/Juicer-*-PREVIEW.tar.gz new/Juicer-*-PREVIEW.exe; do
+            name="$(basename "$f")"
+            want="$(awk 'NR==1 {print tolower($1)}' "$f.sha256")"
+            got="$(sha256sum "$f" | awk '{print $1}')"
+            [ "$want" = "$got" ] || { echo "$name does not match its checksum file"; exit 1; }
+            found=""
+            for key in linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64; do
+              case "$name" in
+                Juicer-*-"$key"-PREVIEW.*) found="$key" ;;
+              esac
+            done
+            [ -n "$found" ] || { echo "unknown system in the name $name"; exit 1; }
+            v="${name#Juicer-}"
+            v="${v%-"$found"-PREVIEW.*}"
+            [ -z "$version" ] || [ "$version" = "$v" ] || { echo "two versions in one run: $version and $v"; exit 1; }
+            version="$v"
+            packages+=("$f")
+            keys+=("$found")
+          done
+          [ "${#packages[@]}" -gt 0 ] || { echo "no packages to publish"; exit 1; }
+          tag="juicer-$version-preview"
+
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "Juicer $version (preview)" \
+              --notes "Preview files. They have only been tried on GitHub's machines, not on a real device. SHA256SUMS.txt lists the checksum of every file."
+          fi
+
+          # Start from what the release already holds, so that a run for some systems only
+          # still writes a checksum list that covers every file.
+          mkdir all upload
+          count="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '[.assets[] | select(.name | startswith("Juicer-"))] | length')"
+          if [ "$count" -gt 0 ]; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'Juicer-*' --dir all
+          fi
+
+          # Each package goes up twice: with the version in its name, and with a name that stays the same.
+          for i in "${!packages[@]}"; do
+            f="${packages[$i]}"
+            key="${keys[$i]}"
+            name="$(basename "$f")"
+            fixed="Juicer-$key-PREVIEW.${name##*-PREVIEW.}"
+            cp "$f" "upload/$name"
+            cp "$f" "upload/$fixed"
+          done
+          cp upload/* all/
+          (cd all && sha256sum Juicer-* > ../upload/SHA256SUMS.txt)
+          cat upload/SHA256SUMS.txt
+
+          gh release upload "$tag" upload/* --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Published to pre-release $tag (source: $SOURCE_REF)." >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ one table of the whole run
+  summary:
+    if: ${{ always() }}
+    needs:
+      - fit-tool-linux-x64
+      - build-linux-x64
+      - fit-tool-linux-arm64
+      - build-linux-arm64
+      - fit-tool-macos-arm64
+      - build-macos-arm64
+      - fit-tool-macos-x64
+      - build-macos-x64
+      - fit-tool-windows-x64
+      - build-windows-x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Table of all systems
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          python3 - >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, os
+          needs = json.loads(os.environ["NEEDS"])
+          print("| system | fit tool | assemble | package | self-check | file name | size |")
+          print("|---|---|---|---|---|---|---|")
+          for key in ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"]:
+              fit = needs["fit-tool-" + key]
+              build = needs["build-" + key]
+              f = fit.get("outputs") or {}
+              o = build.get("outputs") or {}
+              cells = [key, f.get("result") or fit["result"]]
+              cells += [o.get(n) or build["result"] for n in ("assemble", "package", "check")]
+              cells += [o.get("file", ""), o.get("size", "")]
+              print("| " + " | ".join(cells) + " |")
+          print("")
+          print("Every file of this run is a PREVIEW: tried only on a GitHub machine with a small model.")
+          PY
