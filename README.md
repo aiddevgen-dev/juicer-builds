@@ -6,6 +6,12 @@ The builds run on GitHub's machines. Only the build steps are here: the Juicer s
 Every file made here has **PREVIEW** in its name. It has been checked on a GitHub machine with a small
 model, but not yet tried on a real device of that kind.
 
+## Download
+
+The files are on the pre-release page, with a link for each system:
+[juicer-preview](https://github.com/aiddevgen-dev/juicer-builds/releases/tag/juicer-preview).
+The page appears after the first published run.
+
 ## Systems
 
 | Name | For | Needs at least |

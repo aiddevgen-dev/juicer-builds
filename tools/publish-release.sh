@@ -125,6 +125,43 @@ if ! diff "$work/after" "$work/listed" > /dev/null; then
   exit 1
 fi
 
+# ---- 6. The text of the pre-release: one download link for each system that is there.
+base="${GITHUB_SERVER_URL:-https://github.com}/$repo/releases/download/$tag"
+label_of() {
+  case "$1" in
+    windows-x64) echo "Windows 10 or 11, 64-bit" ;;
+    linux-x64) echo "Linux, Intel or AMD processor" ;;
+    linux-arm64) echo "Linux, ARM processor" ;;
+    macos-arm64) echo "Mac with an Apple chip (M1 or newer)" ;;
+    macos-x64) echo "Mac with an Intel chip" ;;
+  esac
+}
+{
+  echo "## Download"
+  echo ""
+  echo "| Your computer | File | Version |"
+  echo "|---|---|---|"
+  for key in windows-x64 linux-x64 linux-arm64 macos-arm64 macos-x64; do
+    fixed="$(awk -v k="$key" 'index($2, "Juicer-" k "-PREVIEW.") == 1 {print $2; exit}' "$work/SHA256SUMS.txt")"
+    [ -n "$fixed" ] || continue
+    versioned="$(awk -v k="-$key-PREVIEW." -v f="$fixed" '$2 != f && index($2, k) > 0 {print $2; exit}' "$work/SHA256SUMS.txt")"
+    version="${versioned#Juicer-}"
+    version="${version%%-"$key"-PREVIEW.*}"
+    echo "| $(label_of "$key") | [$fixed]($base/$fixed) | $version |"
+  done
+  echo ""
+  echo "## How to start"
+  echo ""
+  echo "**Windows:** run the file and follow the steps. The file is not signed, so Windows may warn before it runs."
+  echo ""
+  echo "**Linux and Mac:** unpack the file, open a terminal in the new folder and run \`./start.sh\`. The file README.txt in that folder has the details."
+  echo ""
+  echo "These are preview files. Each one was checked on a GitHub machine with a small test model, not yet on a real device of its kind."
+  echo ""
+  echo "\`SHA256SUMS.txt\` lists the checksum of every file."
+} > "$work/notes.md"
+gh release edit "$tag" --repo "$repo" --notes-file "$work/notes.md"
+
 cat "$work/SHA256SUMS.txt"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
