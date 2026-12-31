@@ -22,7 +22,8 @@ jobs:
       - name: Inno Setup
         shell: pwsh
         run: |
-          "present before: $(Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')"
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (Test-Path $iscc) { "present before: $((Get-Item $iscc).VersionInfo.ProductVersion)" } else { 'present before: none' }
           $f = "$env:RUNNER_TEMP\innosetup.exe"
           curl.exe -L --fail --retry 3 -o $f https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
           if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'checksum' }
@@ -62,10 +63,10 @@ jobs:
           New-Item -ItemType Directory -Force shots | Out-Null
           $exe = "$env:RUNNER_TEMP\down loads\Juicer-windows-x64-PREVIEW (1).exe"
           $sw = [Diagnostics.Stopwatch]::StartNew()
-          $p = Start-Process -FilePath $exe -PassThru
+          $p = Start-Process -FilePath $exe -ArgumentList "/LOG=$env:RUNNER_TEMP\click.log" -PassThru
           $null = $p.Handle
           $n = 0
-          while (-not $p.HasExited -and $sw.Elapsed.TotalSeconds -lt 600) {
+          while (-not $p.HasExited -and $sw.Elapsed.TotalSeconds -lt 300) {
             if ($n -lt 40) {
               $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
               $bmp = New-Object Drawing.Bitmap $s.Width, $s.Height
@@ -138,5 +139,7 @@ jobs:
         if: always()
         with:
           name: shots
-          path: shots
+          path: |
+            shots
+            ${{ runner.temp }}/*.log
           retention-days: 1
