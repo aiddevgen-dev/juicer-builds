@@ -354,10 +354,11 @@ jobs:
           ready=""
           for i in $(seq 1 150); do
             if grep -q '"status"[[:space:]]*:[[:space:]]*"ready"' "$second/logs/startup-status.json" 2>/dev/null &&
-              curl -sfL -c "$RUNNER_TEMP/cookies" http://127.0.0.1:3080/ | grep -qi '<title>[^<]*Juicer'; then ready=1; break; fi
+              curl -sfL -H 'accept: text/html' -c "$RUNNER_TEMP/cookies" -o "$RUNNER_TEMP/page.html" http://127.0.0.1:3080/ &&
+              grep -qi '<title>[^<]*Juicer' "$RUNNER_TEMP/page.html"; then ready=1; break; fi
             sleep 2
           done
-          if [ -z "$ready" ]; then echo "::error::the menu entry did not start Juicer"; tail -n 30 "$second/logs/menu-start.log" || true; exit 1; fi
+          if [ -z "$ready" ]; then echo "::error::the menu entry did not start Juicer"; tail -n 30 "$second/logs/menu-start.log" || true; cat "$second/logs/startup-status.json" || true; curl -s -o /dev/null -w "page: %{http_code}\n" -H "accept: text/html" http://127.0.0.1:3080/ || true; exit 1; fi
           echo "started from the menu entry, the page answers"
           # the menu's own start script ends by itself once Juicer is up
           sleep 5
@@ -645,10 +646,11 @@ jobs:
           ready=""
           for i in $(seq 1 150); do
             if grep -q '"status"[[:space:]]*:[[:space:]]*"ready"' "$second/logs/startup-status.json" 2>/dev/null &&
-              curl -sfL -c "$RUNNER_TEMP/cookies" http://127.0.0.1:3080/ | grep -qi '<title>[^<]*Juicer'; then ready=1; break; fi
+              curl -sfL -H 'accept: text/html' -c "$RUNNER_TEMP/cookies" -o "$RUNNER_TEMP/page.html" http://127.0.0.1:3080/ &&
+              grep -qi '<title>[^<]*Juicer' "$RUNNER_TEMP/page.html"; then ready=1; break; fi
             sleep 2
           done
-          if [ -z "$ready" ]; then echo "::error::the menu entry did not start Juicer"; tail -n 30 "$second/logs/menu-start.log" || true; exit 1; fi
+          if [ -z "$ready" ]; then echo "::error::the menu entry did not start Juicer"; tail -n 30 "$second/logs/menu-start.log" || true; cat "$second/logs/startup-status.json" || true; curl -s -o /dev/null -w "page: %{http_code}\n" -H "accept: text/html" http://127.0.0.1:3080/ || true; exit 1; fi
           echo "started from the menu entry, the page answers"
           # the menu's own start script ends by itself once Juicer is up
           sleep 5
