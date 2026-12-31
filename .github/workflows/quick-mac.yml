@@ -64,24 +64,25 @@ jobs:
           ls -la@ "$HOME/Library/Application Support/Juicer" "$HOME/Library/Application Support/Juicer/bin"
           echo "quarantined installed files: $(xattr -r "$HOME/Library/Application Support/Juicer" | grep -c quarantine)"
       - name: With a screen, as a person would
+        timeout-minutes: 6
         run: |
           set -x
           mkdir shots
           rm -rf "$HOME/Library/Application Support/Juicer"
           cp -R /Volumes/Juicer/Juicer.app /Applications/
           xattr /Applications/Juicer.app
-          open /Applications/Juicer.app; echo "open $?"
+          open /Applications/Juicer.app & sleep 1
           sleep 8; screencapture -x shots/1-gatekeeper.png
           killall CoreServicesUIAgent || true
           sleep 2
           xattr -dr com.apple.quarantine /Applications/Juicer.app
-          open /Applications/Juicer.app; echo "open $?"
+          open /Applications/Juicer.app & sleep 1
           sleep 2; screencapture -x shots/2-after-2s.png
           sleep 8; screencapture -x shots/3-working.png
           sleep 45; screencapture -x shots/4-done.png
           cat "$HOME/Library/Application Support/Juicer/logs/ran.txt"
           pgrep -fl 'osascript|launch.sh' || true
-          open /Applications/Juicer.app; echo "open $?"
+          open /Applications/Juicer.app & sleep 1
           sleep 6; screencapture -x shots/5-running.png
           cat "$HOME/Library/Logs/Juicer-install.log"
       - uses: actions/upload-artifact@v7
