@@ -651,6 +651,9 @@ jobs:
         run: |
           set -euo pipefail
           node aidevgen/package-unix.mjs --platform macos-arm64 --out ../out --version "$JUICER_VERSION"
+          # the file the user downloads: a disk image made from that package
+          node --test aidevgen/tests/installer-mac.test.mjs
+          node aidevgen/installer/macos/build-dmg.mjs --package "../out/Juicer-$JUICER_VERSION-macos-arm64-PREVIEW.tar.gz" --platform macos-arm64 --out ../out
 
       - name: Look for the test model
         uses: actions/cache@v5
@@ -673,18 +676,19 @@ jobs:
             echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
           fi
 
-      - name: Self-check of the package
+      - name: Install from the disk image, as a downloaded file
+        working-directory: src
+        run: |
+          set -euo pipefail
+          bash aidevgen/installer/macos/check-install.sh install "../out/Juicer-$JUICER_VERSION-macos-arm64-PREVIEW.dmg"
+
+      - name: Self-check of the installed Juicer, started by the app
         id: check
         working-directory: src
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=("$PWD"/../out/Juicer-*-macos-arm64-PREVIEW.tar.gz)
-          if [ "${#files[@]}" -ne 1 ]; then
-            echo "expected one package in out/, found ${#files[@]}"
-            exit 1
-          fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO" --timeout 480
+          node scripts/self-check.mjs --package "$HOME/Library/Application Support/Juicer" --keep --start-with /Applications/Juicer.app/Contents/MacOS/Juicer --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO" --timeout 480
+          bash aidevgen/installer/macos/check-install.sh again
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
@@ -694,8 +698,8 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: |
-            out/Juicer-*-macos-arm64-PREVIEW.tar.gz
-            out/Juicer-*-macos-arm64-PREVIEW.tar.gz.sha256
+            out/Juicer-*-macos-arm64-PREVIEW.dmg
+            out/Juicer-*-macos-arm64-PREVIEW.dmg.sha256
 
       - name: Result line
         id: line
@@ -709,7 +713,7 @@ jobs:
           shopt -s nullglob
           file=""
           size=""
-          for f in out/Juicer-*-macos-arm64-PREVIEW.tar.gz; do
+          for f in out/Juicer-*-macos-arm64-PREVIEW.dmg; do
             file="$(basename "$f")"
             size="$(( $(wc -c < "$f") / 1000000 )) MB"
           done
@@ -849,6 +853,9 @@ jobs:
         run: |
           set -euo pipefail
           node aidevgen/package-unix.mjs --platform macos-x64 --out ../out --version "$JUICER_VERSION"
+          # the file the user downloads: a disk image made from that package
+          node --test aidevgen/tests/installer-mac.test.mjs
+          node aidevgen/installer/macos/build-dmg.mjs --package "../out/Juicer-$JUICER_VERSION-macos-x64-PREVIEW.tar.gz" --platform macos-x64 --out ../out
 
       - name: Look for the test model
         uses: actions/cache@v5
@@ -871,18 +878,19 @@ jobs:
             echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
           fi
 
-      - name: Self-check of the package
+      - name: Install from the disk image, as a downloaded file
+        working-directory: src
+        run: |
+          set -euo pipefail
+          bash aidevgen/installer/macos/check-install.sh install "../out/Juicer-$JUICER_VERSION-macos-x64-PREVIEW.dmg"
+
+      - name: Self-check of the installed Juicer, started by the app
         id: check
         working-directory: src
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=("$PWD"/../out/Juicer-*-macos-x64-PREVIEW.tar.gz)
-          if [ "${#files[@]}" -ne 1 ]; then
-            echo "expected one package in out/, found ${#files[@]}"
-            exit 1
-          fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO" --timeout 480
+          node scripts/self-check.mjs --package "$HOME/Library/Application Support/Juicer" --keep --start-with /Applications/Juicer.app/Contents/MacOS/Juicer --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO" --timeout 480
+          bash aidevgen/installer/macos/check-install.sh again
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
@@ -892,8 +900,8 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: |
-            out/Juicer-*-macos-x64-PREVIEW.tar.gz
-            out/Juicer-*-macos-x64-PREVIEW.tar.gz.sha256
+            out/Juicer-*-macos-x64-PREVIEW.dmg
+            out/Juicer-*-macos-x64-PREVIEW.dmg.sha256
 
       - name: Result line
         id: line
@@ -907,7 +915,7 @@ jobs:
           shopt -s nullglob
           file=""
           size=""
-          for f in out/Juicer-*-macos-x64-PREVIEW.tar.gz; do
+          for f in out/Juicer-*-macos-x64-PREVIEW.dmg; do
             file="$(basename "$f")"
             size="$(( $(wc -c < "$f") / 1000000 )) MB"
           done
