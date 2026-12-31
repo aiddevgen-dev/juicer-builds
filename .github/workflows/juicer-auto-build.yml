@@ -1,0 +1,54 @@
+# Juicer automatic build: once an hour, looks at the newest commit of the Juicer source branch.
+# When no automatic run has built that commit yet, it starts "Juicer builds" for all systems at
+# that commit. It never publishes: the release changes only through a run started by hand with
+# "publish" ticked. See README.md, "The automatic build".
+
+name: Juicer automatic build
+run-name: Look for a new commit${{ inputs.only_say && ' (only say)' || '' }}
+
+on:
+  schedule:
+    # Every hour, at 17 minutes past. GitHub may start it some minutes late.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      only_say:
+        description: 'Start nothing, only say what would be done'
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+# One look at a time: a second one waits for the first.
+concurrency:
+  group: juicer-auto-build
+  cancel-in-progress: false
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To read the list of runs and to start "Juicer builds".
+      actions: write
+    steps:
+      - name: Get the build files
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Look at the source branch
+        env:
+          SOURCE_REPO: aiddevgen-dev/juicer
+          # Another branch: set the repository variable JUICER_AUTO_BRANCH.
+          SOURCE_BRANCH: ${{ vars.JUICER_AUTO_BRANCH || 'other-systems' }}
+          # Used for one request: the id of the newest commit of that branch.
+          SOURCE_TOKEN: ${{ secrets.JUICER_SOURCE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_REF: ${{ github.ref_name }}
+          ONLY_SAY: ${{ inputs.only_say }}
+        run: node tools/auto-build.mjs

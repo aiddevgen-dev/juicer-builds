@@ -10,9 +10,11 @@
 # not on a real device of that kind.
 #
 # Start it by hand: Actions -> "Juicer builds" -> Run workflow. See README.md.
+# The automatic build (juicer-auto-build.yml) starts it too, for each new commit of the source
+# branch. It never ticks "publish".
 
 name: Juicer builds
-run-name: ${{ inputs.source_ref }} / ${{ inputs.builds }}
+run-name: ${{ inputs.label || inputs.source_ref }} / ${{ inputs.builds }}
 
 on:
   workflow_dispatch:
@@ -42,6 +44,10 @@ on:
         type: boolean
         required: true
         default: false
+      label:
+        description: 'Leave empty. The automatic build writes the title of its run here'
+        required: false
+        default: ''
 
 permissions:
   contents: read

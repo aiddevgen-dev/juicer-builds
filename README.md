@@ -65,7 +65,9 @@ tried against a newer install. On Windows the uninstaller is run too.
 
 ## Start a run
 
-Open **Actions**, choose **Juicer builds**, then **Run workflow**. Runs are only started by hand.
+Open **Actions**, choose **Juicer builds**, then **Run workflow**. Only a run started this way, with
+`publish` ticked, changes the release. The [automatic build](#the-automatic-build) starts runs too, but
+never publishes.
 
 | Input | Meaning | Default |
 |---|---|---|
@@ -75,6 +77,7 @@ Open **Actions**, choose **Juicer builds**, then **Run workflow**. Runs are only
 | `builds` | `all`, or system names separated by spaces, for example `linux-x64 macos-arm64` | `all` |
 | `mac_machine` | GitHub machine for the Apple-processor build (`macos-15` or `macos-26`) | `macos-15` |
 | `publish` | Put the files on the release `juicer-preview` of this repository | off |
+| `label` | Leave empty. The automatic build writes the title of its run here | empty |
 
 A new run for the same `source_ref` and the same `builds` cancels an older one that is still going.
 A run with `publish` ticked is never cancelled this way: a newer one waits until it has finished.
@@ -83,6 +86,29 @@ A system name that is not in the table above stops the run at once with an error
 GitHub often has no free machine for the Apple-processor build. That job is then cancelled after about
 15 minutes without having started. Start a run for `macos-arm64` alone and try again later; the other
 systems can be built and published without it.
+
+## The automatic build
+
+Once an hour GitHub looks at the newest commit of the source branch `other-systems`. When no automatic
+run has built that commit yet, it starts **Juicer builds** for all five systems at exactly that commit.
+The run is in the Actions list as `automatic other-systems@<start of the commit> / all`.
+
+- **It never publishes.** A green automatic run says that the newest source builds and passes every
+  check on all five systems; a red one shows which system and which step did not. To put the files on
+  the release, start a run by hand with `publish` ticked.
+- **Each commit is built once.** A build that does not pass is tried one more time, because GitHub
+  sometimes has no free machine. After that nothing is started until the branch changes.
+- **Only its own runs count.** A commit that was built by hand is still built once by the automatic build.
+- **Look now:** Actions, **Juicer automatic build**, **Run workflow**. With "only say" ticked it starts
+  nothing and reports what it would do. Each look writes one line on its page.
+- **Another branch:** set the repository variable `JUICER_AUTO_BRANCH` under
+  **Settings → Secrets and variables → Actions → Variables**.
+- **Turn it off:** Actions, **Juicer automatic build**, the "…" menu, **Disable workflow**.
+
+It uses the same secret as the builds, for one request: the id of the newest commit. When the secret
+has expired, the hourly look fails and says so. GitHub may start a look some minutes late, and it turns
+hourly looks off by itself in a repository that has had no change for 60 days; **Enable workflow** on the
+same page turns them on again.
 
 ## Where the files appear
 
