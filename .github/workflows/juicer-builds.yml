@@ -400,6 +400,29 @@ jobs:
           node aidevgen/installer/linux/check-install.mjs --dir "$dir" --menu "${XDG_DATA_HOME:-$HOME/.local/share}/applications/juicer.desktop" --except "$settings"
           echo "installed again; the settings file and the user's file are untouched"
 
+      # An old download opened later must not replace a newer Juicer. Uses the folder with the test model.
+      - name: A newer installed build is left alone and still starts
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-x64-PREVIEW (1).AppImage"
+          dir="$HOME/Juicer second (2)"
+          sed -i 's/\("buildDate"[[:space:]]*:[[:space:]]*"\)[^"]*/\12999-01-01T00:00:00.000Z/' "$dir/VERSION.json"
+          grep -q '2999-01-01' "$dir/VERSION.json"
+          cp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.future"
+          rm -f "$dir/logs/startup-status.json"
+          # into a file, not a pipe: what keeps running would hold a pipe open
+          JUICER_INSTALL_DIR="$dir" JUICER_INSTALL_QUIET=1 JUICER_NO_OPEN=1 JUICER_MESSAGES_URL=off JUICER_UPDATES_URL=off "$app" > "$RUNNER_TEMP/open.log" 2>&1
+          out="$(cat "$RUNNER_TEMP/open.log")"
+          echo "$out"
+          case "$out" in *Installing*) echo "::error::it replaced the newer build"; exit 1 ;; esac
+          case "$out" in *"a newer Juicer is already installed"*) ;; *) echo "::error::it did not notice the newer build"; exit 1 ;; esac
+          cmp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.future"
+          grep -q '"status"[[:space:]]*:[[:space:]]*"ready"' "$dir/logs/startup-status.json"
+          curl -sfL -H 'accept: text/html' -c "$RUNNER_TEMP/cookies" -o "$RUNNER_TEMP/page.html" http://127.0.0.1:3080/
+          grep -qi '<title>[^<]*Juicer' "$RUNNER_TEMP/page.html"
+          "$dir/stop.sh"
+          echo "VERSION.json is unchanged and Juicer started"
+
       - name: Keep the files
         uses: actions/upload-artifact@v7
         with:
@@ -719,6 +742,29 @@ jobs:
           [ "$(cat "$dir/logs/marker.txt")" = mine ]
           node aidevgen/installer/linux/check-install.mjs --dir "$dir" --menu "${XDG_DATA_HOME:-$HOME/.local/share}/applications/juicer.desktop" --except "$settings"
           echo "installed again; the settings file and the user's file are untouched"
+
+      # An old download opened later must not replace a newer Juicer. Uses the folder with the test model.
+      - name: A newer installed build is left alone and still starts
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-arm64-PREVIEW (1).AppImage"
+          dir="$HOME/Juicer second (2)"
+          sed -i 's/\("buildDate"[[:space:]]*:[[:space:]]*"\)[^"]*/\12999-01-01T00:00:00.000Z/' "$dir/VERSION.json"
+          grep -q '2999-01-01' "$dir/VERSION.json"
+          cp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.future"
+          rm -f "$dir/logs/startup-status.json"
+          # into a file, not a pipe: what keeps running would hold a pipe open
+          JUICER_INSTALL_DIR="$dir" JUICER_INSTALL_QUIET=1 JUICER_NO_OPEN=1 JUICER_MESSAGES_URL=off JUICER_UPDATES_URL=off "$app" > "$RUNNER_TEMP/open.log" 2>&1
+          out="$(cat "$RUNNER_TEMP/open.log")"
+          echo "$out"
+          case "$out" in *Installing*) echo "::error::it replaced the newer build"; exit 1 ;; esac
+          case "$out" in *"a newer Juicer is already installed"*) ;; *) echo "::error::it did not notice the newer build"; exit 1 ;; esac
+          cmp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.future"
+          grep -q '"status"[[:space:]]*:[[:space:]]*"ready"' "$dir/logs/startup-status.json"
+          curl -sfL -H 'accept: text/html' -c "$RUNNER_TEMP/cookies" -o "$RUNNER_TEMP/page.html" http://127.0.0.1:3080/
+          grep -qi '<title>[^<]*Juicer' "$RUNNER_TEMP/page.html"
+          "$dir/stop.sh"
+          echo "VERSION.json is unchanged and Juicer started"
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
