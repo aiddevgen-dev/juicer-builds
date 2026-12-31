@@ -1,0 +1,142 @@
+name: quick-win
+on:
+  push:
+    branches: [inst-win]
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/juicer
+          ref: inst/win
+          token: ${{ secrets.JUICER_SOURCE_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          "present before: $(Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')"
+          $f = "$env:RUNNER_TEMP\innosetup.exe"
+          curl.exe -L --fail --retry 3 -o $f https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          if ((Get-FileHash $f -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'checksum' }
+          Start-Process $f -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/ALLUSERS' -Wait
+          "present after: $(Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')"
+      - name: Made-up package
+        shell: powershell
+        run: |
+          $d = "$env:GITHUB_WORKSPACE\out\Juicer-3.1.0"
+          New-Item -ItemType Directory -Force "$d\config", "$d\harness\node_modules\@deepseek-ai\dsh-web-frontend\dist", "$d\many", "$d\odd name (1)" | Out-Null
+          Add-Type -OutputAssembly "$d\Juicer.exe" -OutputType ConsoleApplication -TypeDefinition 'class P { static void Main() { System.Console.WriteLine("made-up Juicer"); System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "juicer-started.txt"), System.AppDomain.CurrentDomain.BaseDirectory + "\r\n"); System.Threading.Thread.Sleep(3000); } }'
+          Set-Content "$d\START.bat" "@echo off"
+          Set-Content "$d\STOP.bat" "@echo off`r`necho stopped>>`"%TEMP%\juicer-stopped.txt`""
+          Set-Content "$d\config\aidevgen-context.json" '{}'
+          Set-Content "$d\VERSION.json" '{"version": "3.1.0"}'
+          Set-Content "$d\odd name (1)\a b.txt" 'x'
+          Set-Content "$d\.hidden" 'x'
+          (Get-Item "$d\.hidden" -Force).Attributes = 'Hidden'
+          Set-Content "$d\harness\node_modules\@deepseek-ai\dsh-web-frontend\dist\favicon.svg" '<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0A0A0A"/><path d="M32 41 L38.5 53 H25.5 Z" fill="#FFD100"/></svg>'
+          $r = New-Object Random 1
+          $b = New-Object byte[] 20000
+          1..30000 | ForEach-Object { $r.NextBytes($b); [IO.File]::WriteAllBytes("$d\many\f$_.bin", $b) }
+          node -e "const fs=require('fs'),path=require('path'),crypto=require('crypto');const root=process.argv[1];const out=fs.readdirSync(root,{recursive:true,withFileTypes:true}).filter(e=>e.isFile()).map(e=>path.join(e.parentPath,e.name)).map(f=>crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')+'  '+path.relative(root,f).replaceAll('\\','/'));fs.writeFileSync(path.join(root,'MANIFEST.sha256'),out.join('\n')+'\n')" $d
+      - name: Build
+        shell: pwsh
+        working-directory: src
+        run: |
+          node --test aidevgen/tests/installer-win.test.mjs
+          node aidevgen/installer/windows/build-installer.mjs --staged ../out/Juicer-3.1.0 --out ../out --version 3.1.0 --minutes 5
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\down loads" | Out-Null
+          Copy-Item ../out/Juicer-3.1.0-windows-x64-PREVIEW.exe "$env:RUNNER_TEMP\down loads\Juicer-windows-x64-PREVIEW (1).exe"
+      - name: Double-click (no switches), with screenshots
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force shots | Out-Null
+          $exe = "$env:RUNNER_TEMP\down loads\Juicer-windows-x64-PREVIEW (1).exe"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath $exe -PassThru
+          $null = $p.Handle
+          $n = 0
+          while (-not $p.HasExited -and $sw.Elapsed.TotalSeconds -lt 600) {
+            if ($n -lt 40) {
+              $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $bmp = New-Object Drawing.Bitmap $s.Width, $s.Height
+              $g = [Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($s.Location, [Drawing.Point]::Empty, $s.Size)
+              $bmp.Save("$PWD\shots\$n-$([int]$sw.Elapsed.TotalMilliseconds)ms.png")
+              $g.Dispose(); $bmp.Dispose()
+              $n++
+            }
+            Start-Sleep -Milliseconds 700
+          }
+          if (-not $p.HasExited) { $p.Kill(); throw 'still waiting after 10 minutes: a page needs a click' }
+          "installed in $([int]$sw.Elapsed.TotalSeconds) s, exit code $($p.ExitCode)"
+          Start-Sleep 5
+          "started: $(Get-Content $env:TEMP\juicer-started.txt)"
+          if ($p.ExitCode -ne 0) { throw 'exit code' }
+      - name: Installed
+        run: node src/aidevgen/installer/windows/check-install.mjs installed "$env:LOCALAPPDATA\Juicer"
+        shell: pwsh
+      - name: Opening the file again only starts Juicer
+        shell: pwsh
+        run: |
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP\down loads\Juicer-windows-x64-PREVIEW (1).exe" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'did not end' }
+          Start-Sleep 5
+          $lines = @(Get-Content $env:TEMP\juicer-started.txt)
+          "ended after $([int]$sw.Elapsed.TotalSeconds) s; started $($lines.Count) times"
+          if ($lines.Count -ne 2) { throw 'not started again' }
+          if (Test-Path $env:TEMP\juicer-stopped.txt) { throw 'it reinstalled' }
+      - name: Update over the folder, then remove
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = "$env:LOCALAPPDATA\Juicer"
+          New-Item -ItemType Directory -Force "$app\logs" | Out-Null
+          Set-Content "$app\logs\marker.txt" 'mine'
+          Set-Content "$app\config\aidevgen-context.json" '{"mine": true}'
+          Set-Content "$app\many\gone-in-new.txt" 'old'
+          Add-Content "$app\MANIFEST.sha256" ("0"*64 + "  many/gone-in-new.txt")
+          $p = Start-Process "$env:RUNNER_TEMP\down loads\Juicer-windows-x64-PREVIEW (1).exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$env:RUNNER_TEMP\up.log" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'update' }
+          if (-not (Test-Path $env:TEMP\juicer-stopped.txt)) { throw 'stop script not run' }
+          if (Test-Path "$app\many\gone-in-new.txt") { throw 'old file left' }
+          if ((Get-Content "$app\config\aidevgen-context.json") -notmatch 'mine') { throw 'settings replaced' }
+          node src/aidevgen/installer/windows/check-install.mjs installed $app
+          if ($LASTEXITCODE) { throw 'check' }
+          Copy-Item "$app\MANIFEST.sha256" "$env:RUNNER_TEMP\manifest.txt"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          while ((Test-Path "$app\unins000.exe") -and $sw.Elapsed.TotalSeconds -lt 600) { Start-Sleep 2 }
+          "removed in $([int]$sw.Elapsed.TotalSeconds) s"
+          node src/aidevgen/installer/windows/check-install.mjs removed $app "$env:RUNNER_TEMP\manifest.txt" logs/marker.txt config/aidevgen-context.json
+          if ($LASTEXITCODE) { throw 'check' }
+      - name: Another folder with a space, install only
+        shell: pwsh
+        env:
+          JUICER_INSTALL_DIR: ${{ runner.temp }}\First Last\Juicer
+          JUICER_INSTALL_ONLY: '1'
+        run: |
+          Remove-Item $env:TEMP\juicer-started.txt
+          $p = Start-Process "$env:RUNNER_TEMP\down loads\Juicer-windows-x64-PREVIEW (1).exe" -PassThru
+          if (-not $p.WaitForExit(600000)) { throw 'did not end' }
+          "exit code $($p.ExitCode)"
+          if (-not (Test-Path "$env:JUICER_INSTALL_DIR\VERSION.json")) { throw 'not installed' }
+          Start-Sleep 5
+          if (Test-Path $env:TEMP\juicer-started.txt) { throw 'it started' }
+          node src/aidevgen/installer/windows/check-install.mjs installed $env:JUICER_INSTALL_DIR
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 1
