@@ -1,6 +1,6 @@
 # Juicer automatic build: once an hour, looks at the newest commit of the Juicer source branch.
-# When no automatic run has built that commit yet, it starts "Juicer builds" for all systems on
-# that branch. It never publishes: the release changes only through a run started by hand with
+# When no automatic run has built that commit yet, it starts "Juicer builds" on that branch: one run
+# for four systems and one for the Apple-processor Mac. It never publishes: the release changes only through a run started by hand with
 # "publish" ticked. See README.md, "The automatic build".
 
 name: Juicer automatic build

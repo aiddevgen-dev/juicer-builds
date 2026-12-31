@@ -90,14 +90,22 @@ systems can be built and published without it.
 ## The automatic build
 
 Once an hour GitHub looks at the newest commit of the source branch `other-systems`. When no automatic
-run has built that commit yet, it starts **Juicer builds** for all five systems on that branch.
-The run is in the Actions list as `automatic other-systems@<start of the commit> / all`.
+run has built that commit yet, it starts **Juicer builds** on that branch, as two runs:
 
-- **It never publishes.** A green automatic run says that the newest source builds and passes every
+| Run in the Actions list | Systems | Tries |
+|---|---|---|
+| `automatic other-systems@<start of the commit> / windows-x64 linux-x64 linux-arm64 macos-x64` | those four | 2 |
+| `automatic other-systems@<start of the commit> / macos-arm64` | the Apple-processor Mac | 6 |
+
+The Apple-processor Mac has its own run because GitHub often has no free machine for it. Its run is
+then cancelled after about 15 minutes and shows red, although nothing is wrong with Juicer; the next
+hourly look starts it again.
+
+- **It never publishes.** Two green automatic runs say that the newest source builds and passes every
   check on all five systems; a red one shows which system and which step did not. To put the files on
   the release, start a run by hand with `publish` ticked.
-- **Each commit is built once.** A build that does not pass is tried one more time, because GitHub
-  sometimes has no free machine. After that nothing is started until the branch changes.
+- **Each commit is built once.** A run that does not pass is started again by a later look, up to the
+  number of tries in the table. After that nothing is started until the branch changes.
 - **Only its own runs count.** A commit that was built by hand is still built once by the automatic build.
 - **Look now:** Actions, **Juicer automatic build**, **Run workflow**. With "only say" ticked it starts
   nothing and reports what it would do. Each look writes one line on its page.
