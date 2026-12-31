@@ -1333,13 +1333,49 @@ jobs:
           tool="$GITHUB_WORKSPACE/fit-tool/llama-fit-params.exe"
           node scripts/assemble.mjs --platform windows-x64 --fit-tool "$tool"
 
-      # Uses the 7-Zip that GitHub's Windows machines already have.
-      - name: Pack
+      # Inno Setup makes the install file. A fixed version, checked before it is used.
+      - name: Get the installer maker
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = "$env:RUNNER_TEMP\innosetup.exe"
+          curl.exe -L --fail --retry 3 -o $file https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') { throw 'the download does not have the expected checksum' }
+          $p = Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "its setup ended with $($p.ExitCode)" }
+
+      # With tiny made-up packages: an install file replaces only an older Juicer.
+      - name: Check when the install file installs
+        working-directory: src
+        env:
+          JUICER_TEST_INSTALLER: '1'
+        run: node --test aidevgen/tests/installer-win*.test.mjs
+
+      - name: Pack and build the installer
         id: package
         working-directory: src
         run: |
           set -euo pipefail
-          node aidevgen/package.mjs --out ../out --preview --version "$JUICER_VERSION"
+          node aidevgen/package.mjs --out ../out --no-sfx --version "$JUICER_VERSION"
+          node aidevgen/installer/windows/build-installer.mjs --staged "../out/Juicer-$JUICER_VERSION" --out ../out --version "$JUICER_VERSION" --minutes 5
+          # the packed folder is no longer needed; only the install file is tried from here on
+          rm -rf "../out/Juicer-$JUICER_VERSION"
+
+      - name: Install with the new file, with no screen
+        id: install
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Get-Item out\Juicer-*-windows-x64-PREVIEW.exe)[0].FullName
+          $log = "$env:RUNNER_TEMP\install.log"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+          "installed in $([int]$watch.Elapsed.TotalSeconds) s, exit code $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw 'the install failed' }
+
+      - name: Check what was installed
+        shell: pwsh
+        run: node src\aidevgen\installer\windows\check-install.mjs installed "$env:LOCALAPPDATA\Juicer"
 
       - name: Look for the test model
         uses: actions/cache@v5
@@ -1362,19 +1398,74 @@ jobs:
             echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
           fi
 
-      - name: Self-check of the package
+      # Once, on the installed folder, started by the program the shortcuts start.
+      - name: Self-check of the installed Juicer
         id: check
         working-directory: src
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          # the check runs on the folder the installer was made from
-          folders=("$PWD"/../out/Juicer-*/)
-          if [ "${#folders[@]}" -ne 1 ]; then
-            echo "expected one package folder in out/, found ${#folders[@]}"
-            exit 1
-          fi
-          node scripts/self-check.mjs --package "${folders[0]%/}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
+          node scripts/self-check.mjs --package "$LOCALAPPDATA/Juicer" --keep --start-with Juicer.exe --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
+
+      - name: Install a rebuilt copy over it; the user's own files stay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = "$env:LOCALAPPDATA\Juicer"
+          New-Item -ItemType Directory -Force "$app\logs" | Out-Null
+          Set-Content "$app\logs\marker.txt" 'kept'
+          # one byte more in the settings, and another build date, as after a rebuilt file of the same version
+          $settings = "$app\config\aidevgen-context.json"
+          Add-Content $settings ' ' -NoNewline
+          $settingsHash = (Get-FileHash $settings).Hash
+          $versionFile = "$app\VERSION.json"
+          $built = (Get-Content $versionFile -Raw | ConvertFrom-Json).buildDate
+          $text = [IO.File]::ReadAllText($versionFile)
+          [IO.File]::WriteAllText($versionFile, ($text -replace '("buildDate"\s*:\s*")[^"]*', '${1}2000-01-01T00:00:00.000Z'))
+          if ([IO.File]::ReadAllText($versionFile) -notmatch '2000-01-01') { throw 'the build date was not changed' }
+          $setup = @(Get-Item out\Juicer-*-windows-x64-PREVIEW.exe)[0].FullName
+          $log = "$env:RUNNER_TEMP\update.log"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+          "installed again in $([int]$watch.Elapsed.TotalSeconds) s, exit code $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw 'the second install failed' }
+          if ((Get-Content "$app\logs\marker.txt") -ne 'kept') { throw 'the marker file changed' }
+          if ((Get-Content $versionFile -Raw | ConvertFrom-Json).buildDate -ne $built) { throw 'the build date is not back' }
+          if ((Get-FileHash $settings).Hash -ne $settingsHash) { throw 'the settings file was replaced' }
+          node src\aidevgen\installer\windows\check-install.mjs installed $app
+          if ($LASTEXITCODE -ne 0) { throw 'the check failed' }
+
+      - name: An older install file leaves a newer Juicer alone
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $versionFile = "$env:LOCALAPPDATA\Juicer\VERSION.json"
+          $text = [IO.File]::ReadAllText($versionFile)
+          [IO.File]::WriteAllText($versionFile, ($text -replace '("buildDate"\s*:\s*")[^"]*', '${1}2999-01-01T00:00:00.000Z'))
+          if ([IO.File]::ReadAllText($versionFile) -notmatch '2999-01-01') { throw 'the build date was not changed' }
+          $hash = (Get-FileHash $versionFile).Hash
+          $setup = @(Get-Item out\Juicer-*-windows-x64-PREVIEW.exe)[0].FullName
+          $log = "$env:RUNNER_TEMP\older.log"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+          "ended after $([int]$watch.Elapsed.TotalSeconds) s, exit code $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw 'the run failed' }
+          Select-String -Path $log -Pattern 'already installed' | ForEach-Object { $_.Line }
+          if (-not (Select-String -Path $log -Pattern 'A newer Juicer is already installed' -Quiet)) { throw 'the log does not say so' }
+          if ((Get-FileHash $versionFile).Hash -ne $hash) { throw 'VERSION.json was changed' }
+          "VERSION.json is unchanged"
+
+      - name: Remove it with its uninstaller
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = "$env:LOCALAPPDATA\Juicer"
+          Copy-Item "$app\MANIFEST.sha256" "$env:RUNNER_TEMP\installed-files.txt"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          while ((Test-Path "$app\unins000.exe") -and $watch.Elapsed.TotalSeconds -lt 900) { Start-Sleep 5 }
+          "removed in $([int]$watch.Elapsed.TotalSeconds) s"
+          node src\aidevgen\installer\windows\check-install.mjs removed $app "$env:RUNNER_TEMP\installed-files.txt" logs/marker.txt config/aidevgen-context.json
+          if ($LASTEXITCODE -ne 0) { throw 'the check failed' }
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
