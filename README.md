@@ -17,7 +17,7 @@ The check, on each system, before a file is kept:
 
 ## Download
 
-The files are on the pre-release page, with a link for each system:
+The files are on the release page, with a link for each system:
 [juicer-preview](https://github.com/aiddevgen-dev/juicer-builds/releases/tag/juicer-preview).
 
 GitHub adds two "Source code" files to every release page by itself, and they cannot be taken off.
@@ -33,7 +33,8 @@ They hold only the build steps of this repository, not Juicer.
 | `macos-arm64` | Mac with an Apple processor (M1 and later), macOS 13.3 or newer, processor only | Juicer and the engine |
 | `macos-x64` | Mac with an Intel processor, macOS 13.3 or newer, processor only | Juicer and the engine |
 
-Every package holds Juicer and the engine together. No package holds a model: Juicer downloads one at
+Every package holds Juicer and the engine together. Juicer 3.1.0 carries engine v1.2.7 on all five
+systems. No package holds a model: Juicer downloads one at
 the first start. In the Windows x64 and Linux x64 rows the engine is the released engine package of the
 same version, with its card libraries; that is why these two files are about 1 GB and the others about
 330 MB. No GitHub machine has a graphics card, so every check here ran on the processor.
@@ -52,7 +53,7 @@ Open **Actions**, choose **Juicer builds**, then **Run workflow**. Runs are only
 | `engine_ref` | Tag of the public [engine source](https://github.com/aiddevgen-dev/aidevgen-engine) for the memory tool | `v1.2.7` |
 | `builds` | `all`, or system names separated by spaces, for example `linux-x64 macos-arm64` | `all` |
 | `mac_machine` | GitHub machine for the Apple-processor build (`macos-15` or `macos-26`) | `macos-15` |
-| `publish` | Put the files on the pre-release `juicer-preview` of this repository | off |
+| `publish` | Put the files on the release `juicer-preview` of this repository | off |
 
 A new run for the same `source_ref` and the same `builds` cancels an older one that is still going.
 A run with `publish` ticked is never cancelled this way: a newer one waits until it has finished.
@@ -67,7 +68,7 @@ systems can be built and published without it.
 - **On the run's page**, under Artifacts, as `juicer-<system>`: the package and its checksum file.
   They are kept for 7 days. The page also has a table with the result for each system.
   This repository is public, so other people signed in to GitHub can download these files.
-- **With `publish` ticked**, also on the pre-release `juicer-preview`, but only when every chosen system
+- **With `publish` ticked**, also on the release `juicer-preview`, but only when every chosen system
   has passed. Each package is there under two names: with the version, and without it
   (`Juicer-<system>-PREVIEW.tar.gz`, for Windows `.exe`). The name without the version never changes,
   so a download link can stay the same from version to version:

@@ -4,7 +4,7 @@
 #   fit-tool-<system>  compiles a small memory tool from the public engine source. Uses no secret.
 #   build-<system>     puts Juicer together from its private source, packs it, checks it and keeps
 #                      the files on the run's page for 7 days.
-# If "publish" is ticked, a last job puts the files on the pre-release "juicer-preview" of this repository.
+# If "publish" is ticked, a last job puts the files on the release "juicer-preview" of this repository.
 #
 # Every file made here has PREVIEW in its name: it has only been tried on a GitHub machine,
 # not on a real device of that kind.
@@ -38,7 +38,7 @@ on:
         required: true
         default: 'macos-15'
       publish:
-        description: 'Put the files on a pre-release of this repository'
+        description: 'Put the files on a release of this repository'
         type: boolean
         required: true
         default: false
@@ -49,7 +49,7 @@ permissions:
 # A new run for the same source and the same systems cancels an older one that is still going.
 # Runs for different systems go side by side (for example the Apple-processor build on its own,
 # when GitHub has no free machine for it). A run that publishes is never cancelled by a newer one,
-# so the pre-release is not left half changed: the newer one waits for it.
+# so the release is not left half changed: the newer one waits for it.
 concurrency:
   group: juicer-builds-${{ inputs.source_ref }}-${{ inputs.builds }}-${{ inputs.publish && 'publish' || 'build' }}
   cancel-in-progress: ${{ !inputs.publish }}
@@ -1111,7 +1111,7 @@ jobs:
           echo "size=$size" >> "$GITHUB_OUTPUT"
           echo "| build-windows-x64 | assemble: $ASSEMBLE | package: $PACKAGE | self-check: $CHECK | $file $size |" >> "$GITHUB_STEP_SUMMARY"
 
-  # ------------------------------------------------------------------ pre-release (only when asked)
+  # ------------------------------------------------------------------ release (only when asked)
   # Runs only when every chosen system passed. Files of systems left out of this run stay as they are.
   publish:
     needs:
@@ -1132,7 +1132,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
-    # Two runs never change the pre-release at the same time.
+    # Two runs never change the release at the same time.
     concurrency:
       group: juicer-builds-publish
       cancel-in-progress: false
@@ -1150,7 +1150,7 @@ jobs:
           merge-multiple: true
           path: new
 
-      - name: Put them on the pre-release
+      - name: Put them on the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

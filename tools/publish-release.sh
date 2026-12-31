@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts the packages of one run on the pre-release that holds the preview files.
+# Puts the packages of one run on the release that holds the preview files.
 #
 #   bash tools/publish-release.sh <folder with the new files>
 #
@@ -9,7 +9,7 @@
 # Each package goes up under two names: with the version, and with a name that never changes
 # (Juicer-<system>-PREVIEW.<ext>), so a download link can stay the same from version to version.
 # Files of systems that are not part of this run stay as they are. SHA256SUMS.txt always lists
-# every package on the pre-release. Nothing on the pre-release is changed before every check passed.
+# every package on the release. Nothing on the release is changed before every check passed.
 #
 # Needs: gh (signed in through GH_TOKEN), GITHUB_REPOSITORY, GITHUB_SHA. RELEASE_TAG is optional.
 
@@ -61,14 +61,14 @@ done
 [ -n "$keys" ] || { echo "no packages to publish"; exit 1; }
 echo "Systems in this run:$keys"
 
-# ---- 2. Make the pre-release if it is not there yet.
+# ---- 2. Make the release if it is not there yet.
 if ! gh release view "$tag" --repo "$repo" > /dev/null 2>&1; then
-  gh release create "$tag" --repo "$repo" --target "${GITHUB_SHA:?GITHUB_SHA is not set}" --prerelease \
+  gh release create "$tag" --repo "$repo" --target "${GITHUB_SHA:?GITHUB_SHA is not set}" --latest \
     --title "Juicer preview builds" \
     --notes "Preview files. They have only been tried on GitHub's machines, not on a real device. SHA256SUMS.txt lists the checksum of every file."
 fi
 
-# ---- 3. Work out what the pre-release will hold afterwards, and the checksum of each file.
+# ---- 3. Work out what the release will hold afterwards, and the checksum of each file.
 gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' > "$work/assets"
 if grep -qxF 'SHA256SUMS.txt' "$work/assets"; then
   gh release download "$tag" --repo "$repo" --pattern 'SHA256SUMS.txt' --dir "$work/old"
@@ -107,7 +107,7 @@ done < "$work/assets"
 
 cat "$work/kept-sums" "$work/new-sums" | sort -k 2 > "$work/SHA256SUMS.txt"
 
-# ---- 4. Change the pre-release: older versions out, new files in, the checksum list last.
+# ---- 4. Change the release: older versions out, new files in, the checksum list last.
 while IFS= read -r asset; do
   gh release delete-asset "$tag" "$asset" --repo "$repo" --yes
   echo "Removed the older file $asset"
@@ -120,12 +120,12 @@ gh release upload "$tag" "$work/SHA256SUMS.txt" --repo "$repo" --clobber
 gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' | grep '^Juicer-' | sort > "$work/after"
 awk '{print $2}' "$work/SHA256SUMS.txt" | sort > "$work/listed"
 if ! diff "$work/after" "$work/listed" > /dev/null; then
-  echo "The pre-release and SHA256SUMS.txt do not agree:"
+  echo "The release and SHA256SUMS.txt do not agree:"
   diff "$work/after" "$work/listed" || true
   exit 1
 fi
 
-# ---- 6. The text of the pre-release: one download link for each system that is there.
+# ---- 6. The text of the release: one download link for each system that is there.
 base="${GITHUB_SERVER_URL:-https://github.com}/$repo/releases/download/$tag"
 label_of() {
   case "$1" in
@@ -167,7 +167,7 @@ gh release edit "$tag" --repo "$repo" --notes-file "$work/notes.md"
 cat "$work/SHA256SUMS.txt"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
-    echo "Published to the pre-release \`$tag\`:"
+    echo "Published to the release \`$tag\`:"
     echo ""
     for key in $keys; do
       for f in "$work"/upload/Juicer-"$key"-PREVIEW.*; do
