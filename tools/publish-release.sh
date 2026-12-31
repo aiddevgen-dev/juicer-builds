@@ -176,9 +176,11 @@ if any_kind tar.gz macos-arm64 macos-x64; then tar_names="${tar_names:+$tar_name
   if any_kind exe windows-x64; then
     echo "**Windows**"
     echo ""
-    echo "1. Run the file. It is not signed, so Windows may warn before it runs."
-    echo "2. It asks for a folder and unpacks Juicer there. This takes a few minutes. The window then closes; Juicer does not start by itself."
-    echo "3. Open the new folder (its name starts with \`Juicer-\`) and double-click \`START.bat\`."
+    echo "1. Open the downloaded file. It is not signed, so Windows shows a blue window \"Windows protected your PC\": click \"More info\", then \"Run anyway\". This is needed only once."
+    echo "2. A window shows the progress. Juicer installs itself for your user (about 5 minutes, no administrator rights needed) and then starts by itself: your browser opens Juicer's page."
+    echo "3. Later, start Juicer from the Desktop or the Start menu. The Start menu also has \"Stop Juicer\"."
+    echo ""
+    echo "To remove Juicer, use \"Apps\" in the Windows Settings. Your models and chats stay on the disk."
     echo ""
   fi
   if any_kind AppImage linux-x64 linux-arm64; then
@@ -191,10 +193,23 @@ if any_kind tar.gz macos-arm64 macos-x64; then tar_names="${tar_names:+$tar_name
     echo "If the double-click does nothing, start it in a terminal: \`./Juicer-*.AppImage --appimage-extract-and-run\`."
     echo ""
   fi
+  if any_kind dmg macos-arm64 macos-x64; then
+    echo "**Mac**"
+    echo ""
+    echo "1. Open the downloaded file. A window with Juicer appears: drag Juicer onto the Applications folder in that window."
+    echo "2. Open Applications and double-click Juicer. The Mac says it could not check the app, because this preview is not signed by Apple. Click \"Done\" (not \"Move to Trash\")."
+    echo "3. Open System Settings, then Privacy & Security. Scroll down to Security and click \"Open Anyway\". Confirm, and type your Mac password if asked. This is needed only once."
+    echo "4. Juicer installs itself for your user (about a minute) and starts: your browser opens Juicer's page."
+    echo "5. Later, double-click Juicer in Applications. While Juicer runs, that offers \"Stop Juicer\"."
+    echo ""
+  fi
   if [ -n "$tar_names" ]; then
     echo "**$tar_names**"
     echo ""
     echo "Unpack the file, open a terminal in the new folder and run \`./start.sh\`. The file README.txt in that folder has the details."
+    echo ""
+  else
+    echo "**A newer file** is installed the same way: download it and open it. It replaces the installed Juicer and keeps your models, chats and settings. An older file never replaces a newer Juicer."
     echo ""
   fi
   echo "**The first start** downloads a model once: about 21 to 34 GB, depending on the computer. The disk needs that much free space."

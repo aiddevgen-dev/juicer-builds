@@ -8,7 +8,9 @@ model, but not yet tried on a real device of that kind.
 
 The check, on each system, before a file is kept:
 
-- the package is unpacked and started the way a new user starts it;
+- the install file is run the way a new user runs it: it installs Juicer for the current user, and every
+  installed file is compared with the checksum list of the package;
+- Juicer is started through the entry the user clicks (the shortcut's program, the app, the menu entry);
 - Juicer downloads the small model by itself and starts it;
 - one chat question is asked and answered;
 - the agent runs a command and writes, reads, changes and finds files in a project folder, and a command
@@ -30,8 +32,8 @@ They hold only the build steps of this repository, not Juicer.
 | `windows-x64` | Windows 10 or 11, 64-bit | installer with Juicer and the engine, with the engine's card libraries |
 | `linux-x64` | Linux on Intel or AMD processors (glibc 2.35: Ubuntu 22.04 or newer) | install file (AppImage) with Juicer and the engine, with the engine's card libraries |
 | `linux-arm64` | Linux on ARM processors (Ubuntu 24.04 or newer) | install file (AppImage) with Juicer and the engine |
-| `macos-arm64` | Mac with an Apple processor (M1 and later), macOS 13.3 or newer, processor only | Juicer and the engine |
-| `macos-x64` | Mac with an Intel processor, macOS 13.3 or newer, processor only | Juicer and the engine |
+| `macos-arm64` | Mac with an Apple processor (M1 and later), macOS 13.3 or newer, processor only | install file (disk image with the app) with Juicer and the engine |
+| `macos-x64` | Mac with an Intel processor, macOS 13.3 or newer, processor only | install file (disk image with the app) with Juicer and the engine |
 
 Every package holds Juicer and the engine together. Juicer 3.1.0 carries engine v1.2.7 on all five
 systems. No package holds a model: Juicer downloads one at
@@ -39,16 +41,26 @@ the first start (about 21 to 34 GB, depending on the computer). In the Windows x
 same version, with its card libraries; that is why these two files are about 1 GB and the others about
 330 MB. No GitHub machine has a graphics card, so every check here ran on the processor.
 
-The Windows file (`Juicer-<version>-windows-x64-PREVIEW.exe`) unpacks Juicer into a folder you choose; it does
-not start Juicer by itself. After it has finished, open the new folder `Juicer-<version>` and double-click
-`START.bat`. The file is not signed, so Windows may warn before running it. The check runs on the folder the
-file is made from, not on the file itself.
+Every file is an install file: open it once and it installs Juicer for the current user, without
+administrator rights, and starts it. No file is signed yet, so each system shows its own warning once:
 
-The Linux file (`Juicer-<version>-<system>-PREVIEW.AppImage`) installs Juicer for the current user, adds an
-entry to the app menu and starts Juicer. Like every downloaded program on Linux it must be allowed to run
-first. On the build machine the file is run for real: it installs Juicer, every installed file is compared
-with the checksum list of the package, the check runs on the installed Juicer started through the install
-file, and the menu entry is used to start and stop it.
+- **Windows** (`Juicer-<version>-windows-x64-PREVIEW.exe`): Windows shows "Windows protected your PC";
+  "More info", then "Run anyway". A window shows the progress, then Juicer starts. It adds "Juicer" to the
+  Desktop and the Start menu, "Stop Juicer" to the Start menu, and an entry in the Apps list to remove it.
+- **Mac** (`Juicer-<version>-<system>-PREVIEW.dmg`): open it, drag Juicer onto Applications and open it
+  there. The Mac refuses the first time: "Done", then System Settings, Privacy & Security, "Open Anyway".
+  Opening Juicer while it runs offers to stop it.
+- **Linux** (`Juicer-<version>-<system>-PREVIEW.AppImage`): like every downloaded program on Linux it must
+  be allowed to run first (file properties, or `chmod +x`). It adds "Juicer" to the app menu; a right-click
+  on that entry offers "Stop Juicer".
+
+A newer file is installed the same way and keeps the models, chats and settings. An older file never
+replaces a newer Juicer; it only starts the one that is installed. Removing Juicer leaves the models and
+chats on the disk.
+
+On the build machine each file is run for real, with no screen: it installs Juicer into the folder a user
+gets, the check runs on that installed Juicer, a rebuilt file is installed over it, and an older file is
+tried against a newer install. On Windows the uninstaller is run too.
 
 ## Start a run
 
@@ -78,7 +90,7 @@ systems can be built and published without it.
   This repository is public, so other people signed in to GitHub can download these files.
 - **With `publish` ticked**, also on the release `juicer-preview`, but only when every chosen system
   has passed. Each package is there under two names: with the version, and without it
-  (`Juicer-<system>-PREVIEW.<ending>`; the ending is `.AppImage` for Linux, `.tar.gz` for Mac and `.exe` for Windows). The name without the version never changes,
+  (`Juicer-<system>-PREVIEW.<ending>`; the ending is `.exe` for Windows, `.dmg` for Mac and `.AppImage` for Linux). The name without the version never changes,
   so a download link can stay the same from version to version:
 
   `https://github.com/aiddevgen-dev/juicer-builds/releases/download/juicer-preview/Juicer-<system>-PREVIEW.<ending>`
