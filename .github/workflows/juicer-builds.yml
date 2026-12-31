@@ -1298,6 +1298,13 @@ jobs:
           $p = Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "its setup ended with $($p.ExitCode)" }
 
+      # With tiny made-up packages: an install file replaces only an older Juicer.
+      - name: Check when the install file installs
+        working-directory: src
+        env:
+          JUICER_TEST_INSTALLER: '1'
+        run: node --test aidevgen/tests/installer-win*.test.mjs
+
       - name: Pack and build the installer
         id: package
         working-directory: src
@@ -1380,6 +1387,26 @@ jobs:
           if ((Get-FileHash $settings).Hash -ne $settingsHash) { throw 'the settings file was replaced' }
           node src\aidevgen\installer\windows\check-install.mjs installed $app
           if ($LASTEXITCODE -ne 0) { throw 'the check failed' }
+
+      - name: An older install file leaves a newer Juicer alone
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $versionFile = "$env:LOCALAPPDATA\Juicer\VERSION.json"
+          $text = [IO.File]::ReadAllText($versionFile)
+          [IO.File]::WriteAllText($versionFile, ($text -replace '("buildDate"\s*:\s*")[^"]*', '${1}2999-01-01T00:00:00.000Z'))
+          if ([IO.File]::ReadAllText($versionFile) -notmatch '2999-01-01') { throw 'the build date was not changed' }
+          $hash = (Get-FileHash $versionFile).Hash
+          $setup = @(Get-Item out\Juicer-*-windows-x64-PREVIEW.exe)[0].FullName
+          $log = "$env:RUNNER_TEMP\older.log"
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+          "ended after $([int]$watch.Elapsed.TotalSeconds) s, exit code $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw 'the run failed' }
+          Select-String -Path $log -Pattern 'already installed' | ForEach-Object { $_.Line }
+          if (-not (Select-String -Path $log -Pattern 'A newer Juicer is already installed' -Quiet)) { throw 'the log does not say so' }
+          if ((Get-FileHash $versionFile).Hash -ne $hash) { throw 'VERSION.json was changed' }
+          "VERSION.json is unchanged"
 
       - name: Remove it with its uninstaller
         shell: pwsh
