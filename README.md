@@ -10,7 +10,8 @@ The check, on each system, before a file is kept:
 
 - the install file is run the way a new user runs it: it installs Juicer for the current user, and every
   installed file is compared with the checksum list of the package;
-- Juicer is started through the entry the user clicks (the shortcut's program, the app, the menu entry);
+- Juicer is started through what the user opens: on Windows the install file itself, on a Mac the app,
+  on Linux the install file and then the menu entry;
 - Juicer downloads the small model by itself and starts it;
 - one chat question is asked and answered;
 - the agent runs a command and writes, reads, changes and finds files in a project folder, and a command

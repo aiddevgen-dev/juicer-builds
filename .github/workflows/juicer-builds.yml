@@ -1406,13 +1406,15 @@ jobs:
             echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
           fi
 
-      # Once, on the installed folder, started by the program the shortcuts start.
-      - name: Self-check of the installed Juicer
+      # Once, on the installed folder. Juicer is started the way a user's first start happens: by the
+      # install file itself, opened without any switch. It finds Juicer installed and starts it.
+      - name: Self-check of the installed Juicer, started by the install file
         id: check
         working-directory: src
         run: |
           set -euo pipefail
-          node scripts/self-check.mjs --package "$LOCALAPPDATA/Juicer" --keep --start-with Juicer.exe --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
+          setup="$(cygpath -aw "../out/Juicer-$JUICER_VERSION-windows-x64-PREVIEW.exe")"
+          node scripts/self-check.mjs --package "$LOCALAPPDATA/Juicer" --keep --start-with "$setup" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
 
       - name: Install a rebuilt copy over it; the user's own files stay
         shell: pwsh
