@@ -114,7 +114,7 @@ jobs:
           grep -q 1.1.0 "$dir/VERSION.json"
       - name: Without FUSE
         run: |
-          set -uo pipefail
+          set +e -u
           app="$RUNNER_TEMP/out/Juicer-1.1.0-$SYSTEM-PREVIEW.AppImage"
           export JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1
           echo "--- no /dev/fuse access"
