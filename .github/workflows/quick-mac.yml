@@ -84,11 +84,14 @@ jobs:
           open "$HOME/Apps of mine/Juicer.app" & sleep 1
           sleep 2; screencapture -x shots/2-after-2s.png
           sleep 8; screencapture -x shots/3-working.png
-          sleep 45; screencapture -x shots/4-done.png
+          sleep 60; screencapture -x shots/4-done.png
           cat "$HOME/Library/Application Support/Juicer/logs/ran.txt"
           pgrep -fl 'osascript|launch.sh' || true
           open "$HOME/Apps of mine/Juicer.app" & sleep 1
           sleep 6; screencapture -x shots/5-running.png
+          osascript -e 'tell application "System Events" to key code 36' || true
+          sleep 6; screencapture -x shots/6-after-open.png
+          cat "$HOME/Library/Application Support/Juicer/logs/ran.txt"; pgrep -fl "osascript|launch.sh" || true
           cat "$HOME/Library/Logs/Juicer-install.log"
       - uses: actions/upload-artifact@v7
         if: ${{ always() }}
