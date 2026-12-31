@@ -1369,6 +1369,16 @@ jobs:
           # the packed folder is no longer needed; only the install file is tried from here on
           rm -rf "../out/Juicer-$JUICER_VERSION"
 
+      # On a made-up folder: the install file installs nothing there and only starts the program in it.
+      # That program must run like any other program of the user. A build machine runs everything as
+      # administrator, so the full check further down cannot see this by itself.
+      - name: A program started by the install file runs like any other
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Get-Item out\Juicer-*-windows-x64-PREVIEW.exe)[0].FullName
+          & src\aidevgen\installer\windows\check-started-program.ps1 -Setup $setup
+
       - name: Install with the new file, with no screen
         id: install
         shell: pwsh
