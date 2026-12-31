@@ -221,11 +221,17 @@ jobs:
         with:
           python-version: '3.x'
 
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
+
       - name: System packages
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y xz-utils libgomp1
+          sudo apt-get install -y xz-utils libgomp1 squashfs-tools desktop-file-utils libglib2.0-bin python3-gi
 
       - name: Get the memory tool
         uses: actions/download-artifact@v8
@@ -249,6 +255,45 @@ jobs:
         run: |
           set -euo pipefail
           node aidevgen/package-unix.mjs --platform linux-x64 --out ../out --version "$JUICER_VERSION"
+          # the file a user downloads: it installs Juicer and starts it
+          began=$(date +%s)
+          node aidevgen/installer/linux/build-appimage.mjs --package ../out/Juicer-"$JUICER_VERSION"-linux-x64-PREVIEW.tar.gz --platform linux-x64 --out ../out
+          echo "install file made in $(( $(date +%s) - began )) s"
+          df -h "$GITHUB_WORKSPACE"
+
+      # As a user who got the file twice: a name with a space and brackets, in a folder with a space.
+      - name: Install with the install file, both ways
+        working-directory: src
+        run: |
+          set -euo pipefail
+          downloads="$RUNNER_TEMP/My Downloads"
+          mkdir -p "$downloads"
+          app="$downloads/Juicer-$JUICER_VERSION-linux-x64-PREVIEW (1).AppImage"
+          cp "$PWD/../out/Juicer-$JUICER_VERSION-linux-x64-PREVIEW.AppImage" "$app"
+          chmod +x "$app"
+          package="$PWD/../out/Juicer-$JUICER_VERSION-linux-x64-PREVIEW.tar.gz"
+          check=aidevgen/installer/linux/check-install.mjs
+          data="${XDG_DATA_HOME:-$HOME/.local/share}"
+          menu="$data/applications/juicer.desktop"
+
+          echo "--- the file opens itself in place, default folder"
+          began=$(date +%s)
+          (cd "$downloads" && JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "./$(basename "$app")")
+          echo "installed in $(( $(date +%s) - began )) s"
+          node "$check" --package "$package" --dir "$data/juicer" --menu "$menu"
+          desktop-file-validate "$menu"
+
+          echo "--- for a computer where it cannot: unpack and run, a folder of the user's choice"
+          second="$HOME/Juicer second (2)"
+          began=$(date +%s)
+          (cd "$downloads" && JUICER_INSTALL_DIR="$second" JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "./$(basename "$app")" --appimage-extract-and-run)
+          echo "installed in $(( $(date +%s) - began )) s"
+          node "$check" --package "$package" --dir "$second" --menu "$menu"
+          desktop-file-validate "$menu"
+          diff -rq --no-dereference "$data/juicer" "$second"
+          echo "both installs are the same"
+          rm "$package"
+          df -h "$HOME"
 
       - name: Look for the test model
         uses: actions/cache@v5
@@ -271,18 +316,89 @@ jobs:
             echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
           fi
 
-      - name: Self-check of the package
+      - name: Self-check of the installed Juicer, started by the install file
         id: check
         working-directory: src
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=("$PWD"/../out/Juicer-*-linux-x64-PREVIEW.tar.gz)
-          if [ "${#files[@]}" -ne 1 ]; then
-            echo "expected one package in out/, found ${#files[@]}"
-            exit 1
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-x64-PREVIEW (1).AppImage"
+          node scripts/self-check.mjs --package "${XDG_DATA_HOME:-$HOME/.local/share}/juicer" --keep --start-with "$app" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
+
+      - name: Opening the file again keeps what is there
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-x64-PREVIEW (1).AppImage"
+          dir="${XDG_DATA_HOME:-$HOME/.local/share}/juicer"
+          mkdir -p "$dir/logs"
+          echo mine > "$dir/logs/marker.txt"
+          before="$(stat -c '%i %Z' "$dir/VERSION.json" "$dir/start.sh" "$dir/runtime/node/bin/node")"
+          out="$(JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "$app")"
+          echo "$out"
+          case "$out" in *Installing*) echo "::error::it installed again"; exit 1 ;; esac
+          [ "$(stat -c '%i %Z' "$dir/VERSION.json" "$dir/start.sh" "$dir/runtime/node/bin/node")" = "$before" ]
+          [ "$(cat "$dir/logs/marker.txt")" = mine ]
+          echo "not installed again; the user's file is still there"
+
+      # The app menu starts Juicer with no terminal and a bare environment. Here: in a folder with a
+      # space in its name, with the test model put in place.
+      - name: Start and stop from the menu entry
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-x64-PREVIEW (1).AppImage"
+          data="${XDG_DATA_HOME:-$HOME/.local/share}"
+          first="$data/juicer"
+          second="$HOME/Juicer second (2)"
+          menu="$data/applications/juicer.desktop"
+          mkdir -p "$second/models"
+          cp "$first/aidevgen/models.json" "$second/aidevgen/models.json"
+          if [ -f "$first/config/aidevgen-context.json" ]; then cp "$first/config/aidevgen-context.json" "$second/config/aidevgen-context.json"; fi
+          cp "$first/models/$MODEL_FILE" "$second/models/"
+          JUICER_INSTALL_DIR="$second" JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "$app"
+          desktop-file-validate "$menu"
+          bare=(env -i HOME="$HOME" PATH=/usr/bin:/bin JUICER_NO_OPEN=1 JUICER_MESSAGES_URL=off JUICER_UPDATES_URL=off)
+          (cd / && "${bare[@]}" gio launch "$menu")
+          ready=""
+          for i in $(seq 1 150); do
+            if grep -q '"status"[[:space:]]*:[[:space:]]*"ready"' "$second/logs/startup-status.json" 2>/dev/null &&
+              curl -sfL -H 'accept: text/html' -c "$RUNNER_TEMP/cookies" -o "$RUNNER_TEMP/page.html" http://127.0.0.1:3080/ &&
+              grep -qi '<title>[^<]*Juicer' "$RUNNER_TEMP/page.html"; then ready=1; break; fi
+            sleep 2
+          done
+          if [ -z "$ready" ]; then echo "::error::the menu entry did not start Juicer"; tail -n 30 "$second/logs/menu-start.log" || true; cat "$second/logs/startup-status.json" || true; curl -s -o /dev/null -w "page: %{http_code}\n" -H "accept: text/html" http://127.0.0.1:3080/ || true; exit 1; fi
+          echo "started from the menu entry, the page answers"
+          # the menu's own start script ends by itself once Juicer is up
+          sleep 5
+          (cd / && "${bare[@]}" /usr/bin/python3 -c 'import sys, time; from gi.repository import Gio; Gio.DesktopAppInfo.new_from_filename(sys.argv[1]).launch_action("stop", None); time.sleep(2)' "$menu")
+          for i in $(seq 1 60); do
+            ss -H -ltn 'sport = :3080 or sport = :3081 or sport = :8096' | grep -q . || pgrep -f "Juicer second" > /dev/null || break
+            sleep 2
+          done
+          if ss -H -ltn 'sport = :3080 or sport = :3081 or sport = :8096' | grep -q . || pgrep -f "Juicer second" > /dev/null; then
+            echo "::error::Juicer is still running after Stop Juicer"; exit 1
           fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
+          echo "stopped from the menu entry"
+
+      # A file of the same version built again must replace what is installed, and keep what is the user's.
+      - name: A newer build replaces the installed one and keeps the settings
+        working-directory: src
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-x64-PREVIEW (1).AppImage"
+          dir="${XDG_DATA_HOME:-$HOME/.local/share}/juicer"
+          settings=config/aidevgen-context.json
+          cp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"
+          printf '\n' >> "$dir/$settings"
+          cp "$dir/$settings" "$RUNNER_TEMP/settings.changed"
+          sed -i 's/\("buildDate"[[:space:]]*:[[:space:]]*"\)[^"]*/\12000-01-01T00:00:00.000Z/' "$dir/VERSION.json"
+          if cmp -s "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"; then echo "::error::the build date was not changed"; exit 1; fi
+          out="$(JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "$app")"
+          echo "$out"
+          case "$out" in *Installing*) ;; *) echo "::error::it did not install again"; exit 1 ;; esac
+          cmp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"
+          cmp "$dir/$settings" "$RUNNER_TEMP/settings.changed"
+          [ "$(cat "$dir/logs/marker.txt")" = mine ]
+          node aidevgen/installer/linux/check-install.mjs --dir "$dir" --menu "${XDG_DATA_HOME:-$HOME/.local/share}/applications/juicer.desktop" --except "$settings"
+          echo "installed again; the settings file and the user's file are untouched"
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
@@ -292,8 +408,8 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: |
-            out/Juicer-*-linux-x64-PREVIEW.tar.gz
-            out/Juicer-*-linux-x64-PREVIEW.tar.gz.sha256
+            out/Juicer-*-linux-x64-PREVIEW.AppImage
+            out/Juicer-*-linux-x64-PREVIEW.AppImage.sha256
 
       - name: Result line
         id: line
@@ -307,7 +423,7 @@ jobs:
           shopt -s nullglob
           file=""
           size=""
-          for f in out/Juicer-*-linux-x64-PREVIEW.tar.gz; do
+          for f in out/Juicer-*-linux-x64-PREVIEW.AppImage; do
             file="$(basename "$f")"
             size="$(( $(wc -c < "$f") / 1000000 )) MB"
           done
@@ -425,11 +541,17 @@ jobs:
         with:
           python-version: '3.x'
 
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
+
       - name: System packages
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y xz-utils libgomp1
+          sudo apt-get install -y xz-utils libgomp1 squashfs-tools desktop-file-utils libglib2.0-bin python3-gi
 
       - name: Get the memory tool
         uses: actions/download-artifact@v8
@@ -453,6 +575,45 @@ jobs:
         run: |
           set -euo pipefail
           node aidevgen/package-unix.mjs --platform linux-arm64 --out ../out --version "$JUICER_VERSION"
+          # the file a user downloads: it installs Juicer and starts it
+          began=$(date +%s)
+          node aidevgen/installer/linux/build-appimage.mjs --package ../out/Juicer-"$JUICER_VERSION"-linux-arm64-PREVIEW.tar.gz --platform linux-arm64 --out ../out
+          echo "install file made in $(( $(date +%s) - began )) s"
+          df -h "$GITHUB_WORKSPACE"
+
+      # As a user who got the file twice: a name with a space and brackets, in a folder with a space.
+      - name: Install with the install file, both ways
+        working-directory: src
+        run: |
+          set -euo pipefail
+          downloads="$RUNNER_TEMP/My Downloads"
+          mkdir -p "$downloads"
+          app="$downloads/Juicer-$JUICER_VERSION-linux-arm64-PREVIEW (1).AppImage"
+          cp "$PWD/../out/Juicer-$JUICER_VERSION-linux-arm64-PREVIEW.AppImage" "$app"
+          chmod +x "$app"
+          package="$PWD/../out/Juicer-$JUICER_VERSION-linux-arm64-PREVIEW.tar.gz"
+          check=aidevgen/installer/linux/check-install.mjs
+          data="${XDG_DATA_HOME:-$HOME/.local/share}"
+          menu="$data/applications/juicer.desktop"
+
+          echo "--- the file opens itself in place, default folder"
+          began=$(date +%s)
+          (cd "$downloads" && JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "./$(basename "$app")")
+          echo "installed in $(( $(date +%s) - began )) s"
+          node "$check" --package "$package" --dir "$data/juicer" --menu "$menu"
+          desktop-file-validate "$menu"
+
+          echo "--- for a computer where it cannot: unpack and run, a folder of the user's choice"
+          second="$HOME/Juicer second (2)"
+          began=$(date +%s)
+          (cd "$downloads" && JUICER_INSTALL_DIR="$second" JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "./$(basename "$app")" --appimage-extract-and-run)
+          echo "installed in $(( $(date +%s) - began )) s"
+          node "$check" --package "$package" --dir "$second" --menu "$menu"
+          desktop-file-validate "$menu"
+          diff -rq --no-dereference "$data/juicer" "$second"
+          echo "both installs are the same"
+          rm "$package"
+          df -h "$HOME"
 
       - name: Look for the test model
         uses: actions/cache@v5
@@ -475,18 +636,89 @@ jobs:
             echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c -
           fi
 
-      - name: Self-check of the package
+      - name: Self-check of the installed Juicer, started by the install file
         id: check
         working-directory: src
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=("$PWD"/../out/Juicer-*-linux-arm64-PREVIEW.tar.gz)
-          if [ "${#files[@]}" -ne 1 ]; then
-            echo "expected one package in out/, found ${#files[@]}"
-            exit 1
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-arm64-PREVIEW (1).AppImage"
+          node scripts/self-check.mjs --package "${XDG_DATA_HOME:-$HOME/.local/share}/juicer" --keep --start-with "$app" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
+
+      - name: Opening the file again keeps what is there
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-arm64-PREVIEW (1).AppImage"
+          dir="${XDG_DATA_HOME:-$HOME/.local/share}/juicer"
+          mkdir -p "$dir/logs"
+          echo mine > "$dir/logs/marker.txt"
+          before="$(stat -c '%i %Z' "$dir/VERSION.json" "$dir/start.sh" "$dir/runtime/node/bin/node")"
+          out="$(JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "$app")"
+          echo "$out"
+          case "$out" in *Installing*) echo "::error::it installed again"; exit 1 ;; esac
+          [ "$(stat -c '%i %Z' "$dir/VERSION.json" "$dir/start.sh" "$dir/runtime/node/bin/node")" = "$before" ]
+          [ "$(cat "$dir/logs/marker.txt")" = mine ]
+          echo "not installed again; the user's file is still there"
+
+      # The app menu starts Juicer with no terminal and a bare environment. Here: in a folder with a
+      # space in its name, with the test model put in place.
+      - name: Start and stop from the menu entry
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-arm64-PREVIEW (1).AppImage"
+          data="${XDG_DATA_HOME:-$HOME/.local/share}"
+          first="$data/juicer"
+          second="$HOME/Juicer second (2)"
+          menu="$data/applications/juicer.desktop"
+          mkdir -p "$second/models"
+          cp "$first/aidevgen/models.json" "$second/aidevgen/models.json"
+          if [ -f "$first/config/aidevgen-context.json" ]; then cp "$first/config/aidevgen-context.json" "$second/config/aidevgen-context.json"; fi
+          cp "$first/models/$MODEL_FILE" "$second/models/"
+          JUICER_INSTALL_DIR="$second" JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "$app"
+          desktop-file-validate "$menu"
+          bare=(env -i HOME="$HOME" PATH=/usr/bin:/bin JUICER_NO_OPEN=1 JUICER_MESSAGES_URL=off JUICER_UPDATES_URL=off)
+          (cd / && "${bare[@]}" gio launch "$menu")
+          ready=""
+          for i in $(seq 1 150); do
+            if grep -q '"status"[[:space:]]*:[[:space:]]*"ready"' "$second/logs/startup-status.json" 2>/dev/null &&
+              curl -sfL -H 'accept: text/html' -c "$RUNNER_TEMP/cookies" -o "$RUNNER_TEMP/page.html" http://127.0.0.1:3080/ &&
+              grep -qi '<title>[^<]*Juicer' "$RUNNER_TEMP/page.html"; then ready=1; break; fi
+            sleep 2
+          done
+          if [ -z "$ready" ]; then echo "::error::the menu entry did not start Juicer"; tail -n 30 "$second/logs/menu-start.log" || true; cat "$second/logs/startup-status.json" || true; curl -s -o /dev/null -w "page: %{http_code}\n" -H "accept: text/html" http://127.0.0.1:3080/ || true; exit 1; fi
+          echo "started from the menu entry, the page answers"
+          # the menu's own start script ends by itself once Juicer is up
+          sleep 5
+          (cd / && "${bare[@]}" /usr/bin/python3 -c 'import sys, time; from gi.repository import Gio; Gio.DesktopAppInfo.new_from_filename(sys.argv[1]).launch_action("stop", None); time.sleep(2)' "$menu")
+          for i in $(seq 1 60); do
+            ss -H -ltn 'sport = :3080 or sport = :3081 or sport = :8096' | grep -q . || pgrep -f "Juicer second" > /dev/null || break
+            sleep 2
+          done
+          if ss -H -ltn 'sport = :3080 or sport = :3081 or sport = :8096' | grep -q . || pgrep -f "Juicer second" > /dev/null; then
+            echo "::error::Juicer is still running after Stop Juicer"; exit 1
           fi
-          node scripts/self-check.mjs --package "${files[0]}" --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
+          echo "stopped from the menu entry"
+
+      # A file of the same version built again must replace what is installed, and keep what is the user's.
+      - name: A newer build replaces the installed one and keeps the settings
+        working-directory: src
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-arm64-PREVIEW (1).AppImage"
+          dir="${XDG_DATA_HOME:-$HOME/.local/share}/juicer"
+          settings=config/aidevgen-context.json
+          cp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"
+          printf '\n' >> "$dir/$settings"
+          cp "$dir/$settings" "$RUNNER_TEMP/settings.changed"
+          sed -i 's/\("buildDate"[[:space:]]*:[[:space:]]*"\)[^"]*/\12000-01-01T00:00:00.000Z/' "$dir/VERSION.json"
+          if cmp -s "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"; then echo "::error::the build date was not changed"; exit 1; fi
+          out="$(JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "$app")"
+          echo "$out"
+          case "$out" in *Installing*) ;; *) echo "::error::it did not install again"; exit 1 ;; esac
+          cmp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"
+          cmp "$dir/$settings" "$RUNNER_TEMP/settings.changed"
+          [ "$(cat "$dir/logs/marker.txt")" = mine ]
+          node aidevgen/installer/linux/check-install.mjs --dir "$dir" --menu "${XDG_DATA_HOME:-$HOME/.local/share}/applications/juicer.desktop" --except "$settings"
+          echo "installed again; the settings file and the user's file are untouched"
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
@@ -496,8 +728,8 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           path: |
-            out/Juicer-*-linux-arm64-PREVIEW.tar.gz
-            out/Juicer-*-linux-arm64-PREVIEW.tar.gz.sha256
+            out/Juicer-*-linux-arm64-PREVIEW.AppImage
+            out/Juicer-*-linux-arm64-PREVIEW.AppImage.sha256
 
       - name: Result line
         id: line
@@ -511,7 +743,7 @@ jobs:
           shopt -s nullglob
           file=""
           size=""
-          for f in out/Juicer-*-linux-arm64-PREVIEW.tar.gz; do
+          for f in out/Juicer-*-linux-arm64-PREVIEW.AppImage; do
             file="$(basename "$f")"
             size="$(( $(wc -c < "$f") / 1000000 )) MB"
           done
@@ -628,6 +860,12 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.x'
+
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
 
       - name: Get the memory tool
         uses: actions/download-artifact@v8
@@ -827,6 +1065,12 @@ jobs:
         with:
           python-version: '3.x'
 
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
+
       - name: Get the memory tool
         uses: actions/download-artifact@v8
         with:
@@ -1022,6 +1266,12 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.x'
+
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
 
       - name: Get the memory tool
         uses: actions/download-artifact@v8

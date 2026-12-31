@@ -28,8 +28,8 @@ They hold only the build steps of this repository, not Juicer.
 | Name | For | In the package |
 |---|---|---|
 | `windows-x64` | Windows 10 or 11, 64-bit | installer with Juicer and the engine, with the engine's card libraries |
-| `linux-x64` | Linux on Intel or AMD processors (glibc 2.35: Ubuntu 22.04 or newer) | Juicer and the engine, with the engine's card libraries |
-| `linux-arm64` | Linux on ARM processors (Ubuntu 24.04 or newer) | Juicer and the engine |
+| `linux-x64` | Linux on Intel or AMD processors (glibc 2.35: Ubuntu 22.04 or newer) | install file (AppImage) with Juicer and the engine, with the engine's card libraries |
+| `linux-arm64` | Linux on ARM processors (Ubuntu 24.04 or newer) | install file (AppImage) with Juicer and the engine |
 | `macos-arm64` | Mac with an Apple processor (M1 and later), macOS 13.3 or newer, processor only | Juicer and the engine |
 | `macos-x64` | Mac with an Intel processor, macOS 13.3 or newer, processor only | Juicer and the engine |
 
@@ -43,6 +43,12 @@ The Windows file (`Juicer-<version>-windows-x64-PREVIEW.exe`) unpacks Juicer int
 not start Juicer by itself. After it has finished, open the new folder `Juicer-<version>` and double-click
 `START.bat`. The file is not signed, so Windows may warn before running it. The check runs on the folder the
 file is made from, not on the file itself.
+
+The Linux file (`Juicer-<version>-<system>-PREVIEW.AppImage`) installs Juicer for the current user, adds an
+entry to the app menu and starts Juicer. Like every downloaded program on Linux it must be allowed to run
+first. On the build machine the file is run for real: it installs Juicer, every installed file is compared
+with the checksum list of the package, the check runs on the installed Juicer started through the install
+file, and the menu entry is used to start and stop it.
 
 ## Start a run
 
@@ -72,10 +78,10 @@ systems can be built and published without it.
   This repository is public, so other people signed in to GitHub can download these files.
 - **With `publish` ticked**, also on the release `juicer-preview`, but only when every chosen system
   has passed. Each package is there under two names: with the version, and without it
-  (`Juicer-<system>-PREVIEW.tar.gz`, for Windows `.exe`). The name without the version never changes,
+  (`Juicer-<system>-PREVIEW.<ending>`; the ending is `.AppImage` for Linux, `.tar.gz` for Mac and `.exe` for Windows). The name without the version never changes,
   so a download link can stay the same from version to version:
 
-  `https://github.com/aiddevgen-dev/juicer-builds/releases/download/juicer-preview/Juicer-<system>-PREVIEW.tar.gz`
+  `https://github.com/aiddevgen-dev/juicer-builds/releases/download/juicer-preview/Juicer-<system>-PREVIEW.<ending>`
 
   A run for some systems only replaces the files of those systems and leaves the others as they are.
   An older version of a replaced file is removed. `SHA256SUMS.txt` always lists the checksum of every package.
