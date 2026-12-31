@@ -35,12 +35,14 @@ They hold only the build steps of this repository, not Juicer.
 
 Every package holds Juicer and the engine together. Juicer 3.1.0 carries engine v1.2.7 on all five
 systems. No package holds a model: Juicer downloads one at
-the first start. In the Windows x64 and Linux x64 rows the engine is the released engine package of the
+the first start (about 21 to 34 GB, depending on the computer). In the Windows x64 and Linux x64 rows the engine is the released engine package of the
 same version, with its card libraries; that is why these two files are about 1 GB and the others about
 330 MB. No GitHub machine has a graphics card, so every check here ran on the processor.
 
-The Windows file is an installer (`Juicer-<version>-windows-x64-PREVIEW.exe`). It is not signed, so Windows may
-warn before running it. The check runs on the folder the installer is made from, not on the installer itself.
+The Windows file (`Juicer-<version>-windows-x64-PREVIEW.exe`) unpacks Juicer into a folder you choose; it does
+not start Juicer by itself. After it has finished, open the new folder `Juicer-<version>` and double-click
+`START.bat`. The file is not signed, so Windows may warn before running it. The check runs on the folder the
+file is made from, not on the file itself.
 
 ## Start a run
 
