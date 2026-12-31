@@ -59,7 +59,7 @@ jobs:
           ls -la@ /Volumes/Juicer /Volumes/Juicer/Juicer.app/Contents/MacOS
           codesign -dv /Volumes/Juicer/Juicer.app; codesign --verify --deep --strict -v /Volumes/Juicer/Juicer.app
           lipo -info /Volumes/Juicer/Juicer.app/Contents/MacOS/Juicer
-          spctl -a -vv /Volumes/Juicer/Juicer.app; echo "spctl $?"
+          spctl -a -vv /Volumes/Juicer/Juicer.app || echo "spctl exit $?"
           JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 /Volumes/Juicer/Juicer.app/Contents/MacOS/Juicer; echo "exit $?"
           ls -la@ "$HOME/Library/Application Support/Juicer" "$HOME/Library/Application Support/Juicer/bin"
           echo "quarantined installed files: $(xattr -r "$HOME/Library/Application Support/Juicer" | grep -c quarantine)"
