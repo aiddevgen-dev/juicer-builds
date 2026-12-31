@@ -1,0 +1,92 @@
+# Temporary: tries the Mac install file with a tiny made-up package. Removed before the work ends.
+name: quick mac
+on:
+  push:
+    branches: [inst-mac]
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: aiddevgen-dev/juicer
+          ref: inst/mac
+          token: ${{ secrets.JUICER_SOURCE_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Tests
+        working-directory: src
+        run: node --test aidevgen/tests/installer-mac.test.mjs
+      - name: Made-up package and disk image
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/fake/Juicer-3.1.0"
+          mkdir -p "$f/runtime/node/bin" "$f/bin"
+          printf '#!/bin/sh\n' > "$f/runtime/node/bin/node"
+          echo 'int main(void){return 0;}' | clang -x c -o "$f/bin/tool" -
+          cat > "$f/start.sh" <<'S'
+          #!/bin/sh
+          ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+          mkdir -p "$ROOT/logs"
+          echo "start PATH=$PATH" >> "$ROOT/logs/ran.txt"
+          "$ROOT/bin/tool" && echo tool-ran >> "$ROOT/logs/ran.txt"
+          sleep "${FAKE_SECONDS:-40}"
+          "$ROOT/start-harness.sh" > /dev/null 2>&1 &
+          echo $! > "$ROOT/logs/web-app.pid"
+          S
+          printf '#!/bin/sh\nsleep 600\n' > "$f/start-harness.sh"
+          printf '#!/bin/sh\necho stop >> "$(dirname "$0")/logs/ran.txt"\n' > "$f/stop.sh"
+          printf '#!/bin/sh\necho open >> "$(dirname "$0")/logs/ran.txt"\n' > "$f/open.sh"
+          printf '{\n  "version": "3.1.0"\n}\n' > "$f/VERSION.json"
+          chmod +x "$f"/*.sh "$f/runtime/node/bin/node"
+          (cd "$f" && : > MANIFEST.links && shasum -a 256 start.sh VERSION.json > MANIFEST.sha256)
+          mkdir -p out
+          tar -czf out/Juicer-3.1.0-macos-x64-PREVIEW.tar.gz -C "$RUNNER_TEMP/fake" Juicer-3.1.0
+          node src/aidevgen/installer/macos/build-dmg.mjs --package out/Juicer-3.1.0-macos-x64-PREVIEW.tar.gz --platform macos-x64 --out out
+      - name: From a downloaded file, without a screen
+        run: |
+          set -x
+          sw_vers; uname -m; launchctl managername
+          cp out/Juicer-3.1.0-macos-x64-PREVIEW.dmg "out/Juicer (1).dmg"
+          xattr -w com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");Safari;" "out/Juicer (1).dmg"
+          hdiutil attach -nobrowse "out/Juicer (1).dmg"
+          ls -la@ /Volumes/Juicer /Volumes/Juicer/Juicer.app/Contents/MacOS
+          codesign -dv /Volumes/Juicer/Juicer.app; codesign --verify --deep --strict -v /Volumes/Juicer/Juicer.app
+          lipo -info /Volumes/Juicer/Juicer.app/Contents/MacOS/Juicer
+          spctl -a -vv /Volumes/Juicer/Juicer.app; echo "spctl $?"
+          JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 /Volumes/Juicer/Juicer.app/Contents/MacOS/Juicer; echo "exit $?"
+          ls -la@ "$HOME/Library/Application Support/Juicer" "$HOME/Library/Application Support/Juicer/bin"
+          echo "quarantined installed files: $(xattr -r "$HOME/Library/Application Support/Juicer" | grep -c quarantine)"
+      - name: With a screen, as a person would
+        run: |
+          set -x
+          mkdir shots
+          rm -rf "$HOME/Library/Application Support/Juicer"
+          cp -R /Volumes/Juicer/Juicer.app /Applications/
+          xattr /Applications/Juicer.app
+          open /Applications/Juicer.app; echo "open $?"
+          sleep 8; screencapture -x shots/1-gatekeeper.png
+          killall CoreServicesUIAgent || true
+          sleep 2
+          xattr -dr com.apple.quarantine /Applications/Juicer.app
+          open /Applications/Juicer.app; echo "open $?"
+          sleep 2; screencapture -x shots/2-after-2s.png
+          sleep 8; screencapture -x shots/3-working.png
+          sleep 45; screencapture -x shots/4-done.png
+          cat "$HOME/Library/Application Support/Juicer/logs/ran.txt"
+          pgrep -fl 'osascript|launch.sh' || true
+          open /Applications/Juicer.app; echo "open $?"
+          sleep 6; screencapture -x shots/5-running.png
+          cat "$HOME/Library/Logs/Juicer-install.log"
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: quick-mac-shots
+          retention-days: 1
+          path: shots/
