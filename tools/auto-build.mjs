@@ -1,6 +1,11 @@
 // The automatic build. Looks at the newest commit of the Juicer source branch and, when no
-// automatic run has built that commit yet, starts "Juicer builds" for all systems at that commit.
+// automatic run has built that commit yet, starts "Juicer builds" for all systems on that branch.
 // It never publishes: putting files on the release stays a run started by hand with "publish" ticked.
+//
+// The started run is told the branch, never the commit id. A run that is told a commit id prints
+// that commit's title line in its log, and this repository's logs are public; told a branch, it
+// prints only the id. If the branch moves in the seconds between the look and the build, the run
+// builds the newer commit under the older one's title, and the next look builds the newer one again.
 //
 // What counts as "built" is read from the list of runs: an automatic run carries the branch and the
 // start of the commit in its title ("automatic <branch>@<commit> / all"). Nothing else is stored.
@@ -77,7 +82,7 @@ export async function main({ env, gh, say }) {
     return 0;
   }
   if (made.start) {
-    await gh(['workflow', 'run', WORKFLOW, '--repo', repo, '--ref', ref, '-f', `source_ref=${sha}`, '-f', `builds=${BUILDS}`, '-f', 'publish=false', '-f', `label=${labelOf(branch, sha)}`], { token });
+    await gh(['workflow', 'run', WORKFLOW, '--repo', repo, '--ref', ref, '-f', `source_ref=${branch}`, '-f', `builds=${BUILDS}`, '-f', 'publish=false', '-f', `label=${labelOf(branch, sha)}`], { token });
   }
   say(made.text);
   return 0;

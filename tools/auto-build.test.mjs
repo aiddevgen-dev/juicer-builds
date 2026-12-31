@@ -83,14 +83,24 @@ test('it reads the branch with the key for the source and nothing else with it',
   assert.ok(w.calls.filter((call) => call.args[0] !== 'api').every((call) => call.token === 'own-key'));
 });
 
-test('a new commit starts one build of all systems, at that commit, without publishing', async () => {
+test('a new commit starts one build of all systems, of that branch, without publishing', async () => {
   const w = world();
   assert.equal(await main(w), 0);
   assert.deepEqual(started(w.calls).map((call) => call.args), [[
     'workflow', 'run', 'juicer-builds.yml', '--repo', 'someone/builds', '--ref', 'main',
-    '-f', `source_ref=${SHA}`, '-f', 'builds=all', '-f', 'publish=false', '-f', 'label=automatic other-systems@0123456789ab',
+    '-f', 'source_ref=other-systems', '-f', 'builds=all', '-f', 'publish=false', '-f', 'label=automatic other-systems@0123456789ab',
   ]]);
   assert.match(w.said.at(-1), /Started a build of all systems\. Nothing is published\.$/);
+});
+
+// A build that is told a commit id prints that commit's title line in its log, and the log of
+// this repository is public. Told a branch name, it prints only the id.
+test('the build is told the branch, never the commit id', async () => {
+  const w = world();
+  await main(w);
+  const sent = started(w.calls)[0].args.filter((arg) => arg.startsWith('source_ref='));
+  assert.deepEqual(sent, ['source_ref=other-systems']);
+  assert.ok(started(w.calls)[0].args.every((arg) => !arg.includes(SHA)), 'the whole commit id is passed nowhere');
 });
 
 test('a commit that is built already starts nothing', async () => {

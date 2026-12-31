@@ -90,7 +90,7 @@ systems can be built and published without it.
 ## The automatic build
 
 Once an hour GitHub looks at the newest commit of the source branch `other-systems`. When no automatic
-run has built that commit yet, it starts **Juicer builds** for all five systems at exactly that commit.
+run has built that commit yet, it starts **Juicer builds** for all five systems on that branch.
 The run is in the Actions list as `automatic other-systems@<start of the commit> / all`.
 
 - **It never publishes.** A green automatic run says that the newest source builds and passes every
