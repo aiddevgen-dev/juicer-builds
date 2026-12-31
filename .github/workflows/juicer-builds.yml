@@ -221,6 +221,12 @@ jobs:
         with:
           python-version: '3.x'
 
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
+
       - name: System packages
         run: |
           set -euo pipefail
@@ -534,6 +540,12 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.x'
+
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
 
       - name: System packages
         run: |
@@ -849,6 +861,12 @@ jobs:
         with:
           python-version: '3.x'
 
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
+
       - name: Get the memory tool
         uses: actions/download-artifact@v8
         with:
@@ -1047,6 +1065,12 @@ jobs:
         with:
           python-version: '3.x'
 
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
+
       - name: Get the memory tool
         uses: actions/download-artifact@v8
         with:
@@ -1242,6 +1266,12 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.x'
+
+      # Juicer's own app icons are drawn with it while Juicer is put together.
+      - name: Image library for the icons
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --only-binary=:all: pillow==13.0.0
 
       - name: Get the memory tool
         uses: actions/download-artifact@v8
