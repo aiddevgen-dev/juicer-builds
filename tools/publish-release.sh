@@ -159,6 +159,8 @@ label_of() {
   echo "These are preview files. Each one was checked on a GitHub machine with a small test model, not yet on a real device of its kind."
   echo ""
   echo "\`SHA256SUMS.txt\` lists the checksum of every file."
+  echo ""
+  echo "GitHub adds the two \"Source code\" files below to every release page by itself. They hold only the build steps of this repository, not Juicer."
 } > "$work/notes.md"
 gh release edit "$tag" --repo "$repo" --notes-file "$work/notes.md"
 

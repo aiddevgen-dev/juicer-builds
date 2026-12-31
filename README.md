@@ -19,17 +19,24 @@ The check, on each system, before a file is kept:
 
 The files are on the pre-release page, with a link for each system:
 [juicer-preview](https://github.com/aiddevgen-dev/juicer-builds/releases/tag/juicer-preview).
-The page appears after the first published run.
 
-## Systems
+GitHub adds two "Source code" files to every release page by itself, and they cannot be taken off.
+They hold only the build steps of this repository, not Juicer.
 
-| Name | For | Needs at least |
+## The builds
+
+| Name | For | In the package |
 |---|---|---|
-| `linux-x64` | Linux, Intel or AMD processor | glibc 2.35 (Ubuntu 22.04 or newer) |
-| `linux-arm64` | Linux, ARM processor | Ubuntu 24.04 or newer |
-| `macos-arm64` | Mac with Apple processor (M1 and later) | macOS 13.3 |
-| `macos-x64` | Mac with Intel processor | macOS 13.3 |
-| `windows-x64` | Windows, 64-bit | Windows 10 |
+| `windows-x64` | Windows 10 or 11, 64-bit | installer with Juicer and the engine, with the engine's card libraries |
+| `linux-x64` | Linux on Intel or AMD processors (glibc 2.35: Ubuntu 22.04 or newer) | Juicer and the engine, with the engine's card libraries |
+| `linux-arm64` | Linux on ARM processors (Ubuntu 24.04 or newer) | Juicer and the engine |
+| `macos-arm64` | Mac with an Apple processor (M1 and later), macOS 13.3 or newer, processor only | Juicer and the engine |
+| `macos-x64` | Mac with an Intel processor, macOS 13.3 or newer, processor only | Juicer and the engine |
+
+Every package holds Juicer and the engine together. No package holds a model: Juicer downloads one at
+the first start. In the Windows x64 and Linux x64 rows the engine is the released engine package of the
+same version, with its card libraries; that is why these two files are about 1 GB and the others about
+330 MB. No GitHub machine has a graphics card, so every check here ran on the processor.
 
 The Windows file is an installer (`Juicer-<version>-windows-x64-PREVIEW.exe`). It is not signed, so Windows may
 warn before running it. The check runs on the folder the installer is made from, not on the installer itself.
