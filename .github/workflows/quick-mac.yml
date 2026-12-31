@@ -73,16 +73,21 @@ jobs:
           xattr /Applications/Juicer.app
           open /Applications/Juicer.app & sleep 1
           sleep 8; screencapture -x shots/1-gatekeeper.png
-          killall CoreServicesUIAgent || true
-          sleep 2
-          xattr -dr com.apple.quarantine /Applications/Juicer.app
-          open /Applications/Juicer.app & sleep 1
+          osascript -e 'tell application "System Events" to key code 53' || true
+          sleep 2; screencapture -x shots/1b-after-escape.png
+          # A copy without the mark, in another place: what "Open Anyway" allows.
+          rm -rf /Applications/Juicer.app
+          mkdir "$HOME/Apps of mine"
+          cp -R /Volumes/Juicer/Juicer.app "$HOME/Apps of mine/"
+          xattr -dr com.apple.quarantine "$HOME/Apps of mine/Juicer.app"
+          hdiutil detach /Volumes/Juicer
+          open "$HOME/Apps of mine/Juicer.app" & sleep 1
           sleep 2; screencapture -x shots/2-after-2s.png
           sleep 8; screencapture -x shots/3-working.png
           sleep 45; screencapture -x shots/4-done.png
           cat "$HOME/Library/Application Support/Juicer/logs/ran.txt"
           pgrep -fl 'osascript|launch.sh' || true
-          open /Applications/Juicer.app & sleep 1
+          open "$HOME/Apps of mine/Juicer.app" & sleep 1
           sleep 6; screencapture -x shots/5-running.png
           cat "$HOME/Library/Logs/Juicer-install.log"
       - uses: actions/upload-artifact@v7
