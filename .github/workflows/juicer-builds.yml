@@ -1103,13 +1103,22 @@ jobs:
           set -euo pipefail
           node scripts/self-check.mjs --package "$LOCALAPPDATA/Juicer" --keep --start-with Juicer.exe --model "$RUNNER_TEMP/model/$MODEL_FILE" --download-from "$MODEL_REPO"
 
-      - name: Install again over it; the user's own files stay
+      - name: Install a rebuilt copy over it; the user's own files stay
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $app = "$env:LOCALAPPDATA\Juicer"
           New-Item -ItemType Directory -Force "$app\logs" | Out-Null
           Set-Content "$app\logs\marker.txt" 'kept'
+          # one byte more in the settings, and another build date, as after a rebuilt file of the same version
+          $settings = "$app\config\aidevgen-context.json"
+          Add-Content $settings ' ' -NoNewline
+          $settingsHash = (Get-FileHash $settings).Hash
+          $versionFile = "$app\VERSION.json"
+          $built = (Get-Content $versionFile -Raw | ConvertFrom-Json).buildDate
+          $text = [IO.File]::ReadAllText($versionFile)
+          [IO.File]::WriteAllText($versionFile, ($text -replace '("buildDate"\s*:\s*")[^"]*', '${1}2000-01-01T00:00:00.000Z'))
+          if ([IO.File]::ReadAllText($versionFile) -notmatch '2000-01-01') { throw 'the build date was not changed' }
           $setup = @(Get-Item out\Juicer-*-windows-x64-PREVIEW.exe)[0].FullName
           $log = "$env:RUNNER_TEMP\update.log"
           $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -1117,6 +1126,8 @@ jobs:
           "installed again in $([int]$watch.Elapsed.TotalSeconds) s, exit code $($p.ExitCode)"
           if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw 'the second install failed' }
           if ((Get-Content "$app\logs\marker.txt") -ne 'kept') { throw 'the marker file changed' }
+          if ((Get-Content $versionFile -Raw | ConvertFrom-Json).buildDate -ne $built) { throw 'the build date is not back' }
+          if ((Get-FileHash $settings).Hash -ne $settingsHash) { throw 'the settings file was replaced' }
           node src\aidevgen\installer\windows\check-install.mjs installed $app
           if ($LASTEXITCODE -ne 0) { throw 'the check failed' }
 
@@ -1130,7 +1141,7 @@ jobs:
           Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           while ((Test-Path "$app\unins000.exe") -and $watch.Elapsed.TotalSeconds -lt 900) { Start-Sleep 5 }
           "removed in $([int]$watch.Elapsed.TotalSeconds) s"
-          node src\aidevgen\installer\windows\check-install.mjs removed $app "$env:RUNNER_TEMP\installed-files.txt" logs/marker.txt
+          node src\aidevgen\installer\windows\check-install.mjs removed $app "$env:RUNNER_TEMP\installed-files.txt" logs/marker.txt config/aidevgen-context.json
           if ($LASTEXITCODE -ne 0) { throw 'the check failed' }
 
       - name: Keep the files
