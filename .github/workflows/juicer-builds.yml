@@ -372,6 +372,28 @@ jobs:
           fi
           echo "stopped from the menu entry"
 
+      # A file of the same version built again must replace what is installed, and keep what is the user's.
+      - name: A newer build replaces the installed one and keeps the settings
+        working-directory: src
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-x64-PREVIEW (1).AppImage"
+          dir="${XDG_DATA_HOME:-$HOME/.local/share}/juicer"
+          settings=config/aidevgen-context.json
+          cp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"
+          printf '\n' >> "$dir/$settings"
+          cp "$dir/$settings" "$RUNNER_TEMP/settings.changed"
+          sed -i 's/\("buildDate"[[:space:]]*:[[:space:]]*"\)[^"]*/\12000-01-01T00:00:00.000Z/' "$dir/VERSION.json"
+          if cmp -s "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"; then echo "::error::the build date was not changed"; exit 1; fi
+          out="$(JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "$app")"
+          echo "$out"
+          case "$out" in *Installing*) ;; *) echo "::error::it did not install again"; exit 1 ;; esac
+          cmp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"
+          cmp "$dir/$settings" "$RUNNER_TEMP/settings.changed"
+          [ "$(cat "$dir/logs/marker.txt")" = mine ]
+          node aidevgen/installer/linux/check-install.mjs --dir "$dir" --menu "${XDG_DATA_HOME:-$HOME/.local/share}/applications/juicer.desktop" --except "$settings"
+          echo "installed again; the settings file and the user's file are untouched"
+
       - name: Keep the files
         uses: actions/upload-artifact@v7
         with:
@@ -663,6 +685,28 @@ jobs:
             echo "::error::Juicer is still running after Stop Juicer"; exit 1
           fi
           echo "stopped from the menu entry"
+
+      # A file of the same version built again must replace what is installed, and keep what is the user's.
+      - name: A newer build replaces the installed one and keeps the settings
+        working-directory: src
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/My Downloads/Juicer-$JUICER_VERSION-linux-arm64-PREVIEW (1).AppImage"
+          dir="${XDG_DATA_HOME:-$HOME/.local/share}/juicer"
+          settings=config/aidevgen-context.json
+          cp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"
+          printf '\n' >> "$dir/$settings"
+          cp "$dir/$settings" "$RUNNER_TEMP/settings.changed"
+          sed -i 's/\("buildDate"[[:space:]]*:[[:space:]]*"\)[^"]*/\12000-01-01T00:00:00.000Z/' "$dir/VERSION.json"
+          if cmp -s "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"; then echo "::error::the build date was not changed"; exit 1; fi
+          out="$(JUICER_INSTALL_ONLY=1 JUICER_INSTALL_QUIET=1 "$app")"
+          echo "$out"
+          case "$out" in *Installing*) ;; *) echo "::error::it did not install again"; exit 1 ;; esac
+          cmp "$dir/VERSION.json" "$RUNNER_TEMP/VERSION.real"
+          cmp "$dir/$settings" "$RUNNER_TEMP/settings.changed"
+          [ "$(cat "$dir/logs/marker.txt")" = mine ]
+          node aidevgen/installer/linux/check-install.mjs --dir "$dir" --menu "${XDG_DATA_HOME:-$HOME/.local/share}/applications/juicer.desktop" --except "$settings"
+          echo "installed again; the settings file and the user's file are untouched"
 
       - name: Keep the files
         uses: actions/upload-artifact@v7
