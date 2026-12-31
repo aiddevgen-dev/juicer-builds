@@ -4,7 +4,7 @@
 #   bash tools/publish-release.sh <folder with the new files>
 #
 # The folder holds, for each system of the run, the package and its checksum file:
-#   Juicer-<version>-<system>-PREVIEW.tar.gz (+ .sha256), for Windows .exe (+ .sha256)
+#   Juicer-<version>-<system>-PREVIEW.<ending> (+ .sha256); the ending is exe, dmg, AppImage or tar.gz
 #
 # Each package goes up under two names: with the version, and with a name that never changes
 # (Juicer-<system>-PREVIEW.<ext>), so a download link can stay the same from version to version.
@@ -38,7 +38,7 @@ system_of() {
 # ---- 1. Check the new packages against their checksum files.
 : > "$work/new-sums"
 keys=""
-for f in "$new"/Juicer-*-PREVIEW.tar.gz "$new"/Juicer-*-PREVIEW.exe; do
+for f in "$new"/Juicer-*-PREVIEW.tar.gz "$new"/Juicer-*-PREVIEW.exe "$new"/Juicer-*-PREVIEW.dmg "$new"/Juicer-*-PREVIEW.AppImage; do
   name="$(basename "$f")"
   [ -f "$f.sha256" ] || { echo "$name has no checksum file"; exit 1; }
   want="$(awk 'NR==1 {print tolower($1)}' "$f.sha256")"
@@ -136,13 +136,34 @@ label_of() {
     macos-x64) echo "Mac with an Intel chip" ;;
   esac
 }
+# The name without a version that a system has on the release, and the ending of that name.
+fixed_of() {
+  awk -v k="$1" 'index($2, "Juicer-" k "-PREVIEW.") == 1 {print $2; exit}' "$work/SHA256SUMS.txt"
+}
+kind_of() {
+  local f
+  f="$(fixed_of "$1")"
+  echo "${f##*-PREVIEW.}"
+}
+# any_kind <ending> <system>...: one of these systems has a file with that ending
+any_kind() {
+  local want="$1" k
+  shift
+  for k in "$@"; do
+    if [ "$(kind_of "$k")" = "$want" ]; then return 0; fi
+  done
+  return 1
+}
+tar_names=""
+if any_kind tar.gz linux-x64 linux-arm64; then tar_names="Linux"; fi
+if any_kind tar.gz macos-arm64 macos-x64; then tar_names="${tar_names:+$tar_names and }Mac"; fi
 {
   echo "## Download"
   echo ""
   echo "| Your computer | File | Version |"
   echo "|---|---|---|"
   for key in windows-x64 linux-x64 linux-arm64 macos-arm64 macos-x64; do
-    fixed="$(awk -v k="$key" 'index($2, "Juicer-" k "-PREVIEW.") == 1 {print $2; exit}' "$work/SHA256SUMS.txt")"
+    fixed="$(fixed_of "$key")"
     [ -n "$fixed" ] || continue
     versioned="$(awk -v k="-$key-PREVIEW." -v f="$fixed" '$2 != f && index($2, k) > 0 {print $2; exit}' "$work/SHA256SUMS.txt")"
     version="${versioned#Juicer-}"
@@ -152,16 +173,30 @@ label_of() {
   echo ""
   echo "## How to start"
   echo ""
-  echo "**Windows**"
-  echo ""
-  echo "1. Run the file. It is not signed, so Windows may warn before it runs."
-  echo "2. It asks for a folder and unpacks Juicer there. This takes a few minutes. The window then closes; Juicer does not start by itself."
-  echo "3. Open the new folder (its name starts with \`Juicer-\`) and double-click \`START.bat\`."
-  echo ""
-  echo "**Linux and Mac**"
-  echo ""
-  echo "Unpack the file, open a terminal in the new folder and run \`./start.sh\`. The file README.txt in that folder has the details."
-  echo ""
+  if any_kind exe windows-x64; then
+    echo "**Windows**"
+    echo ""
+    echo "1. Run the file. It is not signed, so Windows may warn before it runs."
+    echo "2. It asks for a folder and unpacks Juicer there. This takes a few minutes. The window then closes; Juicer does not start by itself."
+    echo "3. Open the new folder (its name starts with \`Juicer-\`) and double-click \`START.bat\`."
+    echo ""
+  fi
+  if any_kind AppImage linux-x64 linux-arm64; then
+    echo "**Linux**"
+    echo ""
+    echo "1. Allow the file to run: right-click it, choose Properties and turn on \"Executable as Program\" (on older systems: Permissions, \"Allow executing file as program\"). In a terminal: \`chmod +x Juicer-*.AppImage\`."
+    echo "2. Double-click it. Juicer installs itself for your user, adds itself to the app menu and starts: your browser opens Juicer's page."
+    echo "3. Later, start Juicer from the app menu. A right-click on that entry offers \"Stop Juicer\"."
+    echo ""
+    echo "If the double-click does nothing, start it in a terminal: \`./Juicer-*.AppImage --appimage-extract-and-run\`."
+    echo ""
+  fi
+  if [ -n "$tar_names" ]; then
+    echo "**$tar_names**"
+    echo ""
+    echo "Unpack the file, open a terminal in the new folder and run \`./start.sh\`. The file README.txt in that folder has the details."
+    echo ""
+  fi
   echo "**The first start** downloads a model once: about 21 to 34 GB, depending on the computer. The disk needs that much free space."
   echo ""
   echo "These are preview files. Each one was checked on a GitHub machine with a small test model, not yet on a real device of its kind."
